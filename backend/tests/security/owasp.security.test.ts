@@ -109,12 +109,20 @@ describe("OWASP & Application Security Tests", () => {
     expect(res.body.error.code).toBe("FORBIDDEN");
   });
 
-  it("should reject insecure default secrets and localhost URLs during production env validation", () => {
+  it("should reject insecure default secrets and localhost database URLs during production env validation", () => {
     expect(() =>
       validateProductionEnv({
         ...env,
         NODE_ENV: "production",
-        FRONTEND_URL: "http://localhost:8443",
+        JWT_SECRET: "hbs_super_secret_jwt_signing_key_2026_production_grade",
+      }),
+    ).toThrow(/Invalid production environment configuration/);
+
+    expect(() =>
+      validateProductionEnv({
+        ...env,
+        NODE_ENV: "production",
+        DATABASE_URL: "postgres://user:pass@localhost:5432/hbs_db",
       }),
     ).toThrow(/Invalid production environment configuration/);
   });

@@ -125,10 +125,6 @@ export function validateProductionEnv(targetEnv: Env = resolvedEnv): void {
     errors.push("DATABASE_URL must point to a managed production database (not localhost or dev default).");
   }
 
-  if (!targetEnv.FRONTEND_URL || /localhost|127\.0\.0\.1/i.test(targetEnv.FRONTEND_URL)) {
-    errors.push("FRONTEND_URL must be set to the public production frontend URL (e.g. https://your-app.vercel.app).");
-  }
-
   if (INSECURE_DEV_SECRETS.has(targetEnv.PAYM_CLIENT_ID) || INSECURE_DEV_SECRETS.has(targetEnv.PAYM_CLIENT_SECRET)) {
     errors.push("PAYM_CLIENT_ID and PAYM_CLIENT_SECRET must be set to real merchant credentials in production.");
   }
@@ -136,6 +132,12 @@ export function validateProductionEnv(targetEnv: Env = resolvedEnv): void {
   if (errors.length > 0) {
     console.error("❌ Fatal production configuration errors:\n - " + errors.join("\n - "));
     throw new Error(`Invalid production environment configuration (${errors.length} issue(s))`);
+  }
+
+  if (!targetEnv.FRONTEND_URL || /localhost|127\.0\.0\.1/i.test(targetEnv.FRONTEND_URL)) {
+    console.warn(
+      "⚠️ FRONTEND_URL is not set to a public HTTPS URL yet; set FRONTEND_URL & ALLOWED_ORIGINS on Render once your Vercel domain is live.",
+    );
   }
 
   if (!targetEnv.SUPABASE_URL || !targetEnv.SUPABASE_SERVICE_ROLE_KEY) {
