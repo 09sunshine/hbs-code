@@ -4,7 +4,7 @@ services:
     runtime: node
     rootDir: backend
     plan: starter
-    buildCommand: npm ci && npm run build
+    buildCommand: pnpm install --frozen-lockfile && pnpm run build
     startCommand: npm start
     healthCheckPath: /api/v1/health
     autoDeploy: true
