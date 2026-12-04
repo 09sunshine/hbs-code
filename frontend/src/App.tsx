@@ -5224,9 +5224,11 @@ function ProtectedDashboard({ role }: { role?: "visitor" | "exhibitor" | "admin"
     return <Navigate to={getRoleDashboardPath(storedUser?.role)} replace />;
   }
   if (role === "admin") {
-    const isSingleAdmin = String(storedUser?.email || "").toLowerCase() === "duguepiterson@gmail.com";
+    const isSingleAdmin =
+      String(storedUser?.email || "").toLowerCase() === "pitersondugue@gmail.com" &&
+      ["ADMIN", "SUPER_ADMIN"].includes(String(storedUser?.role || "").toUpperCase());
     if (!isSingleAdmin) {
-      return <Navigate to={getRoleDashboardPath(storedUser?.role || "VISITOR")} replace />;
+      return <Navigate to="/dashboard/visitor" replace />;
     }
   }
   return <Dashboard role={role} />;

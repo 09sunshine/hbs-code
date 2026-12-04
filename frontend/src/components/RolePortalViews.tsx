@@ -772,7 +772,7 @@ export function AdminRoleGovernancePanel({
           </h3>
           <small style={{ color: "#666" }}>
             {mode === "users"
-              ? "Single designated Admin invariant enforced on duguepiterson@gmail.com"
+              ? "Single designated Admin invariant enforced on pitersondugue@gmail.com"
               : `${filteredItems.length} record(s)`}
           </small>
         </div>
@@ -898,7 +898,7 @@ export function AdminRoleGovernancePanel({
             </thead>
             <tbody>
               {filteredItems.map((u: any) => {
-                const isSingleAdmin = String(u.email || "").toLowerCase() === "duguepiterson@gmail.com";
+                const isSingleAdmin = String(u.email || "").toLowerCase() === "pitersondugue@gmail.com";
                 return (
                   <tr key={u.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
                     <td style={{ padding: 12 }}>
