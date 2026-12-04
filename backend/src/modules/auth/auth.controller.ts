@@ -12,6 +12,7 @@ import { logger } from "../../config/logger.js";
 import { RolesService } from "../../services/roles.service.js";
 import { isSingleAdminEmail } from "../../config/roles.js";
 import { redisClient } from "../../config/redis.js";
+import { isOriginAllowed, normalizeOriginEntry, resolvePrimaryFrontendUrl } from "../../middleware/security.middleware.js";
 
 // Fast memory store for when database is in local fallback mode
 export const memoryUserStore = new Map<string, {
@@ -449,8 +450,16 @@ export class AuthController {
       }
 
       const role = (req.query.role as string) || "visitor";
+      const rawCandidateOrigin =
+        (req.query.origin as string) ||
+        (req.headers.origin as string) ||
+        (req.headers.referer as string);
+      const parsedOrigin = normalizeOriginEntry(rawCandidateOrigin);
+      const frontendOrigin =
+        parsedOrigin && isOriginAllowed(parsedOrigin) ? parsedOrigin : resolvePrimaryFrontendUrl();
+
       const redirectUri = env.GOOGLE_REDIRECT_URI || `${req.protocol}://${req.get("host")}/api/v1/auth/callback/google`;
-      const stateObj = { role, returnUrl: (req.query.returnUrl as string) || "/" };
+      const stateObj = { role, returnUrl: (req.query.returnUrl as string) || "/", frontendOrigin };
       const state = Buffer.from(JSON.stringify(stateObj)).toString("base64");
 
       const params = new URLSearchParams({
@@ -590,9 +599,22 @@ export class AuthController {
    * Handle Google OAuth callback
    */
   static async googleCallback(req: Request, res: Response, _next: NextFunction) {
+    let stateOrigin: string | undefined;
+    try {
+      const rawState = typeof req.query.state === "string" ? req.query.state : "";
+      if (rawState) {
+        const parsedState = JSON.parse(Buffer.from(rawState, "base64").toString("utf8"));
+        if (parsedState && typeof parsedState.frontendOrigin === "string") {
+          stateOrigin = parsedState.frontendOrigin;
+        }
+      }
+    } catch {
+      // ignore malformed state
+    }
+    const frontendUrl = resolvePrimaryFrontendUrl(stateOrigin);
+
     try {
       const code = req.query.code as string;
-      const frontendUrl = env.FRONTEND_URL || "http://localhost:8443";
 
       if (!code) {
         return res.redirect(`${frontendUrl}/signin?error=${encodeURIComponent("Google authorization denied.")}`);
@@ -653,7 +675,6 @@ export class AuthController {
       return res.redirect(`${frontendUrl}/auth/callback?token=${token}&user=${userJson}`);
     } catch (err: any) {
       logger.error({ err }, "Google OAuth callback error");
-      const frontendUrl = env.FRONTEND_URL;
       const message = err?.message || "Google sign-in encountered an error.";
       res.redirect(`${frontendUrl}/signin?error=${encodeURIComponent(message)}`);
     }

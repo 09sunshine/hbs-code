@@ -2636,7 +2636,7 @@ function AuthPage({ mode = "signin", signup = false }: { mode?: "signin" | "sign
                 className="google"
                 type="button"
                 onClick={() => {
-                  window.location.href = `${API_BASE}/auth/google?role=${role}`;
+                  window.location.href = `${API_BASE}/auth/google?role=${role}&origin=${encodeURIComponent(window.location.origin)}`;
                 }}
               >
                 <b>G</b> Continue with Google

@@ -2,13 +2,17 @@ import helmet from "helmet";
 import cors, { CorsOptions } from "cors";
 import { env } from "../config/env.js";
 
-function normalizeOriginEntry(raw?: string): string | null {
+export function normalizeOriginEntry(raw?: string): string | null {
   if (!raw) return null;
   const cleaned = raw.trim().replace(/^['"]+|['"]+$/g, "").trim();
   if (!cleaned || cleaned.includes("<") || cleaned.includes(">")) return null;
 
+  const withScheme = /^https?:\/\//i.test(cleaned)
+    ? cleaned
+    : `${/^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(cleaned) ? "http" : "https"}://${cleaned}`;
+
   try {
-    const parsed = new URL(cleaned);
+    const parsed = new URL(withScheme);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
     if (/[\s;,'"`<>]/.test(parsed.origin)) return null;
     return parsed.origin;
@@ -26,8 +30,11 @@ function buildTrustedOrigins(): Set<string> {
     .map((o) => o.trim())
     .filter(Boolean);
 
-  const primaryFrontend = process.env.FRONTEND_URL || env.FRONTEND_URL;
-  const rawList = [primaryFrontend, ...extraOrigins];
+  const primaryFrontendEntries = (process.env.FRONTEND_URL || env.FRONTEND_URL || "")
+    .split(/[\s,;]+/)
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const rawList = [...primaryFrontendEntries, ...extraOrigins];
 
   const origins = new Set<string>();
   for (const rawItem of rawList) {
@@ -55,6 +62,38 @@ function buildTrustedOrigins(): Set<string> {
   }
 
   return origins;
+}
+
+/**
+ * Resolves a single clean HTTPS/HTTP frontend origin (never comma-separated or scheme-less),
+ * preferring an explicitly passed origin if it passes allowlist validation.
+ */
+export function resolvePrimaryFrontendUrl(preferredOrigin?: string): string {
+  const preferred = normalizeOriginEntry(preferredOrigin);
+  if (preferred && isOriginAllowed(preferred)) {
+    return preferred;
+  }
+
+  const isProd = (process.env.NODE_ENV || env.NODE_ENV) === "production";
+  const candidates = (process.env.FRONTEND_URL || env.FRONTEND_URL || "")
+    .split(/[\s,;]+/)
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  // Prefer entries explicitly specifying https:// first
+  const sorted = [
+    ...candidates.filter((c) => /^https:\/\//i.test(c)),
+    ...candidates.filter((c) => !/^https:\/\//i.test(c)),
+  ];
+
+  for (const rawCandidate of sorted) {
+    const normalized = normalizeOriginEntry(rawCandidate);
+    if (!normalized) continue;
+    if (isProd && /localhost|127\.0\.0\.1/i.test(normalized)) continue;
+    return normalized;
+  }
+
+  return isProd ? "https://hbssummit.org" : "http://localhost:8443";
 }
 
 const staticTrustedOrigins = buildTrustedOrigins();
@@ -85,6 +124,8 @@ export function isOriginAllowed(origin?: string): boolean {
     if (
       hostname === "hbs.ht" ||
       hostname.endsWith(".hbs.ht") ||
+      hostname === "hbssummit.org" ||
+      hostname.endsWith(".hbssummit.org") ||
       hostname === "solutionip.app" ||
       hostname.endsWith(".solutionip.app")
     ) {

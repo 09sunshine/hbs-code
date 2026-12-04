@@ -3,7 +3,7 @@ import request from "supertest";
 import jwt from "jsonwebtoken";
 import { app } from "../../src/app.js";
 import { env, validateProductionEnv } from "../../src/config/env.js";
-import { isOriginAllowed } from "../../src/middleware/security.middleware.js";
+import { isOriginAllowed, resolvePrimaryFrontendUrl } from "../../src/middleware/security.middleware.js";
 
 const visitorToken = jwt.sign(
   { id: "usr_visitor_001", email: "visitor@gmail.com", role: "VISITOR", name: "Summit Visitor" },
@@ -125,5 +125,21 @@ describe("OWASP & Application Security Tests", () => {
         DATABASE_URL: "postgres://user:pass@localhost:5432/hbs_db",
       }),
     ).toThrow(/Invalid production environment configuration/);
+  });
+
+  it("should resolve a clean single frontend origin for OAuth redirects even when FRONTEND_URL is comma-separated", () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevFrontend = process.env.FRONTEND_URL;
+    try {
+      process.env.NODE_ENV = "production";
+      process.env.FRONTEND_URL = "hbssummit.org,www.hbssummit.org,https://hbs-code.vercel.app,https://hbssummit.org";
+
+      expect(resolvePrimaryFrontendUrl()).toBe("https://hbs-code.vercel.app");
+      expect(resolvePrimaryFrontendUrl("https://hbssummit.org")).toBe("https://hbssummit.org");
+      expect(resolvePrimaryFrontendUrl("https://evil.example.com")).toBe("https://hbs-code.vercel.app");
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      process.env.FRONTEND_URL = prevFrontend;
+    }
   });
 });
