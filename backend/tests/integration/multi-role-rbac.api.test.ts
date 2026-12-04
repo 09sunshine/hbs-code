@@ -91,7 +91,7 @@ describe("Multi-Role Auth, RBAC, Single-Admin Invariant & Newsletter Integration
 
     // Designated single admin retains ADMIN on repeat Google OAuth resolution
     const adminGoogle = await AuthController.resolveOrProvisionGoogleUser({
-      email: "duguepiterson@gmail.com",
+      email: "pitersondugue@gmail.com",
       name: "Piterson Dugue",
       sub: "google-admin-sub-test",
     });
@@ -167,7 +167,7 @@ describe("Multi-Role Auth, RBAC, Single-Admin Invariant & Newsletter Integration
       const adminSignIn = await request(app)
         .post("/api/v1/auth/sign-in/email")
         .send({
-          email: "duguepiterson@gmail.com",
+          email: "pitersondugue@gmail.com",
           password: process.env.SEED_ADMIN_PASSWORD,
         });
       expect(adminSignIn.status).toBe(200);
@@ -175,7 +175,7 @@ describe("Multi-Role Auth, RBAC, Single-Admin Invariant & Newsletter Integration
     } else {
       adminToken = AuthController.generateToken({
         id: "usr_admin_piterson",
-        email: "duguepiterson@gmail.com",
+        email: "pitersondugue@gmail.com",
         role: "ADMIN",
         roles: ["ADMIN"],
         name: "Piterson Dugue",

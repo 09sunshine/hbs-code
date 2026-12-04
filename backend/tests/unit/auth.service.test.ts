@@ -69,7 +69,7 @@ describe("Real Authentication & Account Lifecycle Tests", () => {
       const res = await request(app)
         .post("/api/v1/auth/sign-in/email")
         .send({
-          email: "duguepiterson@gmail.com",
+          email: "pitersondugue@gmail.com",
           password: process.env.SEED_ADMIN_PASSWORD,
         });
 
@@ -79,7 +79,7 @@ describe("Real Authentication & Account Lifecycle Tests", () => {
     } else {
       const token = AuthController.generateToken({
         id: "usr_admin_piterson",
-        email: "duguepiterson@gmail.com",
+        email: "pitersondugue@gmail.com",
         role: "ADMIN",
         roles: ["ADMIN"],
         name: "Piterson Dugue",

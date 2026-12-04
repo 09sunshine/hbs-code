@@ -213,20 +213,36 @@ export async function seedDatabase() {
     await db.insert(users).values({
       id: adminId,
       name: "Piterson Dugue",
-      email: "duguepiterson@gmail.com",
+      email: "pitersondugue@gmail.com",
       role: "ADMIN",
       phone: "+509 3400 0000",
       emailVerified: true,
       preferredLanguage: "fr",
-    }).onConflictDoNothing();
+    }).onConflictDoUpdate({
+      target: users.id,
+      set: {
+        email: "pitersondugue@gmail.com",
+        role: "ADMIN",
+        emailVerified: true,
+        status: "active",
+        updatedAt: new Date(),
+      },
+    });
 
     await db.insert(accounts).values({
       id: "acc_admin_piterson",
-      accountId: "duguepiterson@gmail.com",
+      accountId: "pitersondugue@gmail.com",
       providerId: "credential",
       userId: adminId,
       password: adminPasswordHash,
-    }).onConflictDoNothing();
+    }).onConflictDoUpdate({
+      target: accounts.id,
+      set: {
+        accountId: "pitersondugue@gmail.com",
+        password: adminPasswordHash,
+        updatedAt: new Date(),
+      },
+    });
 
     logger.info("✅ Database seeded successfully with real admin account, summits, venues and categories.");
   } catch (err: any) {

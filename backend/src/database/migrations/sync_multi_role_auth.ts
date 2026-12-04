@@ -112,13 +112,13 @@ async function runSync() {
       );
     }
 
-    // Backfill user_roles from users.role while preserving Single Admin invariant (only duguepiterson@gmail.com may hold ADMIN)
+    // Backfill user_roles from users.role while preserving Single Admin invariant (only pitersondugue@gmail.com may hold ADMIN)
     await client.query(`
       INSERT INTO public.user_roles (user_id, role_id)
       SELECT u.id, r.id
       FROM public.users u
       JOIN public.roles r ON r.name = UPPER(u.role)
-      WHERE NOT (UPPER(u.role) IN ('ADMIN', 'SUPER_ADMIN') AND LOWER(u.email) <> 'duguepiterson@gmail.com')
+      WHERE NOT (UPPER(u.role) IN ('ADMIN', 'SUPER_ADMIN') AND LOWER(u.email) <> 'pitersondugue@gmail.com')
       ON CONFLICT (user_id, role_id) DO NOTHING;
     `);
 
@@ -128,7 +128,7 @@ async function runSync() {
       SELECT u.id, r.id
       FROM public.users u
       JOIN public.roles r ON r.name = 'VISITOR'
-      WHERE LOWER(u.email) <> 'duguepiterson@gmail.com'
+      WHERE LOWER(u.email) <> 'pitersondugue@gmail.com'
       ON CONFLICT (user_id, role_id) DO NOTHING;
     `);
 

@@ -62,8 +62,11 @@ async function main() {
     console.log("Deleted old demo and test accounts from database.");
 
     // 2. Hash real admin password
-    const adminEmail = "duguepiterson@gmail.com";
-    const adminPass = "Piterson4724#";
+    const adminEmail = "pitersondugue@gmail.com";
+    const adminPass = process.env.SEED_ADMIN_PASSWORD;
+    if (!adminPass) {
+      throw new Error("SEED_ADMIN_PASSWORD environment variable is required.");
+    }
     const passwordHash = await bcrypt.hash(adminPass, 12);
     const adminId = "usr_admin_piterson";
     const accountId = "acc_admin_piterson";

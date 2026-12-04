@@ -1,4 +1,4 @@
-export const SINGLE_ADMIN_EMAIL = "duguepiterson@gmail.com";
+export const SINGLE_ADMIN_EMAIL = "pitersondugue@gmail.com";
 export const ADMIN_ROLE = "ADMIN";
 export const SUPER_ADMIN_ROLE = "SUPER_ADMIN";
 

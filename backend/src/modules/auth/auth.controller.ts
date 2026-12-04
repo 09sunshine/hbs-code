@@ -36,10 +36,10 @@ export const memoryUserStore = new Map<string, {
 
   const adminHash = await bcrypt.hash(seedPwd, 10);
 
-  memoryUserStore.set("duguepiterson@gmail.com", {
+  memoryUserStore.set("pitersondugue@gmail.com", {
     id: "usr_admin_piterson",
     name: "Piterson Dugue",
-    email: "duguepiterson@gmail.com",
+    email: "pitersondugue@gmail.com",
     passwordHash: adminHash,
     role: "ADMIN",
     roles: ["ADMIN"],

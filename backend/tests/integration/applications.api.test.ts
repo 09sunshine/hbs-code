@@ -5,7 +5,7 @@ import { app } from "../../src/app.js";
 import { env } from "../../src/config/env.js";
 
 const adminToken = jwt.sign(
-  { id: "usr_admin_piterson", email: "duguepiterson@gmail.com", role: "ADMIN", name: "Piterson Dugue" },
+  { id: "usr_admin_piterson", email: "pitersondugue@gmail.com", role: "ADMIN", name: "Piterson Dugue" },
   env.JWT_SECRET,
   { expiresIn: "1h" },
 );

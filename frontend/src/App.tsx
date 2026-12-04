@@ -14,6 +14,8 @@ import {
   Clock3,
   CreditCard,
   DollarSign,
+  Eye,
+  EyeOff,
   Filter,
   Globe,
   Handshake,
@@ -2166,6 +2168,7 @@ function AuthPage({ mode = "signin", signup = false }: { mode?: "signin" | "sign
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [phone, setPhone] = useState("");
 
   // OTP Verification state
@@ -2176,6 +2179,7 @@ function AuthPage({ mode = "signin", signup = false }: { mode?: "signin" | "sign
   const [forgotStep, setForgotStep] = useState<1 | 2>(1);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showResetPassword, setShowResetPassword] = useState(false);
 
   useEffect(() => {
     let timer: any;
@@ -2499,23 +2503,71 @@ function AuthPage({ mode = "signin", signup = false }: { mode?: "signin" | "sign
                   </label>
                   <label>
                     New Password
-                    <input
-                      type="password"
-                      required
-                      placeholder="At least 8 characters"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                    />
+                    <div style={{ position: "relative", marginTop: 8 }}>
+                      <input
+                        type={showResetPassword ? "text" : "password"}
+                        required
+                        placeholder="At least 8 characters"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        style={{ marginTop: 0, paddingRight: 42 }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowResetPassword((prev) => !prev)}
+                        aria-label={showResetPassword ? "Hide password" : "Show password"}
+                        style={{
+                          position: "absolute",
+                          right: 12,
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                          background: "none",
+                          border: "none",
+                          padding: 4,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          color: "#666",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {showResetPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
                   </label>
                   <label>
                     Confirm New Password
-                    <input
-                      type="password"
-                      required
-                      placeholder="Repeat your new password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                    />
+                    <div style={{ position: "relative", marginTop: 8 }}>
+                      <input
+                        type={showResetPassword ? "text" : "password"}
+                        required
+                        placeholder="Repeat your new password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        style={{ marginTop: 0, paddingRight: 42 }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowResetPassword((prev) => !prev)}
+                        aria-label={showResetPassword ? "Hide password" : "Show password"}
+                        style={{
+                          position: "absolute",
+                          right: 12,
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                          background: "none",
+                          border: "none",
+                          padding: 4,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          color: "#666",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {showResetPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
                   </label>
                   <button className="button" disabled={loading} style={{ width: "100%", justifyContent: "center" }}>
                     {loading ? "Updating password…" : "Reset Password & Sign In"} {!loading && <ArrowRight />}
@@ -2598,7 +2650,37 @@ function AuthPage({ mode = "signin", signup = false }: { mode?: "signin" | "sign
                 </label>
                 <label>
                   Password
-                  <input type="password" required placeholder="At least 8 characters" value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <div style={{ position: "relative", marginTop: 8 }}>
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      required
+                      placeholder="At least 8 characters"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      style={{ marginTop: 0, paddingRight: 42 }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      style={{
+                        position: "absolute",
+                        right: 12,
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        background: "none",
+                        border: "none",
+                        padding: 4,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        color: "#666",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                 </label>
                 {currentMode === "signup" && (
                   <label>
@@ -2647,6 +2729,7 @@ function AuthPage({ mode = "signin", signup = false }: { mode?: "signin" | "sign
                   type="button"
                   onClick={() => {
                     setCurrentMode(currentMode === "signup" ? "signin" : "signup");
+                    setShowPassword(false);
                     setError("");
                     setSuccessMsg("");
                   }}
