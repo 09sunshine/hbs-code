@@ -32,6 +32,7 @@ import {
   Sparkles,
   Store,
   Ticket,
+  Trash2,
   Upload,
   Users,
   Users2,
@@ -2882,6 +2883,8 @@ function Dashboard({
   const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
   const [thumbnailPreview, setThumbnailPreview] = useState<string>("");
   const [creatingEvent, setCreatingEvent] = useState(false);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
+  const thumbnailInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     ApiService.getCurrentUser()
@@ -2896,6 +2899,14 @@ function Dashboard({
           navigate("/signin");
         }
       });
+
+    ApiService.getNotifications()
+      .then((notifs: any) => {
+        if (Array.isArray(notifs)) {
+          setUnreadNotificationsCount(notifs.filter((n: any) => !n.isRead).length);
+        }
+      })
+      .catch(() => {});
   }, [navigate]);
 
   const name = currentUser?.name || (role === "admin" ? "Platform Administrator" : "Member");
@@ -2942,6 +2953,14 @@ function Dashboard({
     };
     reader.readAsDataURL(file);
     setThumbnailFile(file);
+  };
+
+  const handleRemoveThumbnail = () => {
+    setThumbnailFile(null);
+    setThumbnailPreview("");
+    if (thumbnailInputRef.current) {
+      thumbnailInputRef.current.value = "";
+    }
   };
 
   const handleCreateSummit = async (e: React.FormEvent) => {
@@ -2999,8 +3018,7 @@ function Dashboard({
       notify(`Summit "${newEventTitle}" published live in Supabase database!`);
       setShowCreateModal(false);
       setNewEventTitle("");
-      setThumbnailFile(null);
-      setThumbnailPreview("");
+      handleRemoveThumbnail();
       setActive("Events");
     } catch (err: any) {
       notify(err.message || "Failed to create summit.", "error");
@@ -3141,7 +3159,7 @@ function Dashboard({
             aria-label="Open notifications"
           >
             <Bell />
-            <i>3</i>
+            {unreadNotificationsCount > 0 && <i>{unreadNotificationsCount}</i>}
           </button>
           <b>{name}</b>
         </header>
@@ -3272,31 +3290,83 @@ function Dashboard({
                 <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                   Event Thumbnail Image (Saved to Supabase Bucket)
                 </label>
+                <input
+                  ref={thumbnailInputRef}
+                  type="file"
+                  accept=".png,.jpg,.jpeg,.webp"
+                  onChange={handleThumbnailChange}
+                  style={{ display: "none" }}
+                />
                 <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
-                  <div
+                  <button
+                    type="button"
+                    onClick={() => thumbnailInputRef.current?.click()}
+                    title={thumbnailPreview ? "Click to change uploaded image" : "Click to upload event thumbnail"}
                     style={{
-                      width: 100,
-                      height: 70,
+                      width: 112,
+                      height: 78,
                       borderRadius: 10,
-                      border: "2px dashed #ccc",
+                      border: thumbnailPreview ? "1px solid #d5ccc0" : "2px dashed #ccc",
                       background: thumbnailPreview ? `url(${thumbnailPreview}) center/cover no-repeat` : "#f9f8f5",
                       display: "flex",
+                      flexDirection: "column",
                       alignItems: "center",
                       justifyContent: "center",
+                      gap: 4,
+                      cursor: "pointer",
+                      padding: 0,
                       flexShrink: 0,
                     }}
                   >
-                    {!thumbnailPreview && <Upload size={22} style={{ color: "#999" }} />}
-                  </div>
+                    {!thumbnailPreview && (
+                      <>
+                        <Upload size={22} style={{ color: "var(--crimson)" }} />
+                        <span style={{ fontSize: 10, color: "#666", fontWeight: 600 }}>Upload</span>
+                      </>
+                    )}
+                  </button>
                   <div style={{ flex: 1 }}>
-                    <input
-                      type="file"
-                      accept=".png,.jpg,.jpeg"
-                      onChange={handleThumbnailChange}
-                      style={{ fontSize: 13, width: "100%" }}
-                    />
-                    <small style={{ color: "#777", display: "block", marginTop: 4 }}>
-                      Max 1MB. Accepts PNG, JPG, JPEG formats.
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                      <button
+                        type="button"
+                        onClick={() => thumbnailInputRef.current?.click()}
+                        style={{
+                          padding: "7px 14px",
+                          borderRadius: 8,
+                          border: "1px solid #d5ccc0",
+                          background: "#fff",
+                          color: "var(--midnight)",
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {thumbnailPreview ? "Change Image" : "Choose Image"}
+                      </button>
+                      {thumbnailPreview && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveThumbnail}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            padding: "7px 12px",
+                            borderRadius: 8,
+                            border: "1px solid #fad2cf",
+                            background: "#fce8e6",
+                            color: "#c5221f",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Trash2 size={14} /> Delete Image
+                        </button>
+                      )}
+                    </div>
+                    <small style={{ color: "#777", display: "block", marginTop: 6 }}>
+                      {thumbnailFile ? `Selected: ${thumbnailFile.name}` : "Max 1MB. Accepts PNG, JPG, JPEG formats."}
                     </small>
                   </div>
                 </div>
@@ -3965,21 +4035,30 @@ function DashboardPlaceholder({
     );
   }
 
-  // Visitor & Exhibitor Notifications
+  // Visitor, Exhibitor & Admin Notifications
   if (title === "Notifications") {
+    if (loading && items.length === 0) {
+      return <SkeletonCards count={2} />;
+    }
     return (
       <div style={{ background: "#fff", borderRadius: 14, padding: 24, border: "1px solid #eae5db", maxWidth: 640 }}>
         <h3 style={{ margin: "0 0 16px", fontSize: 18 }}>System Notifications</h3>
-        <div style={{ display: "grid", gap: 12 }}>
-          <div style={{ padding: 14, borderRadius: 10, background: "#fbf8f3", border: "1px solid #eae5db" }}>
-            <b style={{ display: "block", fontSize: 14, color: "var(--midnight)" }}>Welcome to Haitian Business Summit</b>
-            <p style={{ margin: "4px 0 0", fontSize: 13, color: "#666" }}>Your account is connected to live HBS services and database records.</p>
+        {items.length > 0 ? (
+          <div style={{ display: "grid", gap: 12 }}>
+            {items.map((n: any) => (
+              <div key={n.id} style={{ padding: 14, borderRadius: 10, background: n.isRead ? "#fff" : "#fbf8f3", border: "1px solid #eae5db" }}>
+                <b style={{ display: "block", fontSize: 14, color: "var(--midnight)" }}>{n.title}</b>
+                <p style={{ margin: "4px 0 0", fontSize: 13, color: "#666" }}>{n.message}</p>
+              </div>
+            ))}
           </div>
-          <div style={{ padding: 14, borderRadius: 10, background: "#fbf8f3", border: "1px solid #eae5db" }}>
-            <b style={{ display: "block", fontSize: 14, color: "var(--midnight)" }}>Upcoming Summits Across Haiti</b>
-            <p style={{ margin: "4px 0 0", fontSize: 13, color: "#666" }}>Explore new summits announced in Cap-Haïtien, Port-au-Prince and regional cities.</p>
+        ) : (
+          <div style={{ textAlign: "center", padding: "36px 20px" }}>
+            <Bell size={38} style={{ color: "#888", margin: "0 auto 10px" }} />
+            <h4 style={{ margin: "0 0 6px", fontSize: 16 }}>No Notifications Yet</h4>
+            <p style={{ color: "#666", fontSize: 13 }}>Account and event notifications from the database will appear here.</p>
           </div>
-        </div>
+        )}
       </div>
     );
   }

@@ -61,34 +61,6 @@ const userNotificationsStore = new Map<string, Array<{
   createdAt: string;
 }>>();
 
-// Seed initial notifications for user
-userNotificationsStore.set("default", [
-  {
-    id: "notif_1",
-    title: "Event Registration Confirmed",
-    message: "Your ticket for HBS Port-au-Prince 2025 has been issued.",
-    type: "ticket",
-    isRead: false,
-    createdAt: "2025-08-14T10:00:00Z",
-  },
-  {
-    id: "notif_2",
-    title: "Summit Schedule Released",
-    message: "18 live sessions and masterclasses announced for Karibe.",
-    type: "event",
-    isRead: false,
-    createdAt: "2025-08-10T14:30:00Z",
-  },
-  {
-    id: "notif_3",
-    title: "Exhibitor Directory Live",
-    message: "Explore 120+ verified Haitian companies showcasing at HBS.",
-    type: "info",
-    isRead: false,
-    createdAt: "2025-08-05T09:15:00Z",
-  },
-]);
-
 export class ContentController {
   static async listInterviews(req: Request, res: Response, next: NextFunction) {
     try {
@@ -233,13 +205,10 @@ export class ContentController {
           .orderBy(desc(notifications.createdAt))
           .limit(30);
 
-        if (dbNotifs.length > 0) {
-          return sendSuccess(res, dbNotifs);
-        }
+        return sendSuccess(res, dbNotifs);
       }
 
-      const userKey = userId || "default";
-      const notifs = userNotificationsStore.get(userKey) || userNotificationsStore.get("default") || [];
+      const notifs = userId ? userNotificationsStore.get(userId) || [] : [];
       return sendSuccess(res, notifs);
     } catch (err) {
       next(err);

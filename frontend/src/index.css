@@ -70,12 +70,13 @@ a {
   top: 50px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(1320px, calc(100% - 48px));
+  width: min(1360px, calc(100% - 32px));
   height: 72px;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 14px 0 20px;
+  column-gap: 16px;
+  padding: 0 14px 0 18px;
   background: rgba(255, 253, 248, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.7);
   border-radius: 16px;
@@ -89,19 +90,32 @@ a {
 }
 .brand {
   display: block;
-  width: 190px;
+  width: clamp(148px, 12vw, 178px);
   flex: 0 0 auto;
 }
 .brand img {
   width: 100%;
   height: auto;
+  display: block;
 }
 .desktop-nav {
   display: flex;
-  gap: 28px;
-  font-size: 13px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  min-width: 0;
+  gap: clamp(10px, 1.15vw, 22px);
+  font-size: clamp(11.5px, 0.92vw, 13px);
+  white-space: nowrap;
 }
 .desktop-nav a {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 2px;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
   color: #3c4651;
 }
 .desktop-nav a:hover,
@@ -111,8 +125,17 @@ a {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 18px;
+  justify-content: flex-end;
+  gap: 12px;
   font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.header-actions > a,
+.header-actions > .button,
+.header-actions .user-menu-trigger {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .language-toggle {
   display: inline-flex;
@@ -1823,6 +1846,19 @@ footer {
   color: var(--grey);
   padding-top: 12px;
 }
+@media (max-width: 1120px) {
+  .site-header {
+    display: flex;
+    justify-content: space-between;
+  }
+  .desktop-nav,
+  .header-actions {
+    display: none;
+  }
+  .menu-button {
+    display: block;
+  }
+}
 @media (max-width: 900px) {
   .announcement span {
     display: none;
@@ -2318,12 +2354,15 @@ textarea {
 .nav-dropdown-trigger {
   display: inline-flex;
   align-items: center;
+  height: 34px;
   gap: 5px;
   background: transparent;
   border: none;
-  padding: 4px 0;
+  padding: 0 2px;
   color: #3c4651;
-  font-size: 13px;
+  font-size: inherit;
+  line-height: 1;
+  white-space: nowrap;
   font-family: inherit;
   cursor: pointer;
 }

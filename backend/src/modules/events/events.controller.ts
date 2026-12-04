@@ -5,6 +5,7 @@ import { eq, desc } from "drizzle-orm";
 import { sendSuccess } from "../../utils/response.js";
 import { AppError } from "../../errors/app-error.js";
 import { redisClient } from "../../config/redis.js";
+import { env } from "../../config/env.js";
 
 // Baseline event models used for initial database seeding or offline unit test mocks
 export const initialEventsData = [
@@ -111,6 +112,10 @@ export class EventsController {
 
         await redisClient.set(cacheKey, JSON.stringify(filtered), "EX", 30);
         return sendSuccess(res, filtered);
+      }
+
+      if (env.NODE_ENV === "production") {
+        return sendSuccess(res, []);
       }
 
       // Offline / unit test fallback mode only

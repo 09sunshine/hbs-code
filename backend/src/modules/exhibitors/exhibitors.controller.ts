@@ -14,6 +14,7 @@ import { eq, desc, sql } from "drizzle-orm";
 import { sendSuccess } from "../../utils/response.js";
 import { AppError } from "../../errors/app-error.js";
 import { redisClient } from "../../config/redis.js";
+import { env } from "../../config/env.js";
 
 export const initialExhibitorsData = [
   {
@@ -95,6 +96,10 @@ export class ExhibitorsController {
 
         await redisClient.set(cacheKey, JSON.stringify(items), "EX", 60);
         return sendSuccess(res, items);
+      }
+
+      if (env.NODE_ENV === "production") {
+        return sendSuccess(res, []);
       }
 
       // Offline / unit test fallback mode

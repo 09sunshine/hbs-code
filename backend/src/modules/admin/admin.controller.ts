@@ -107,12 +107,12 @@ export class AdminController {
         return sendSuccess(res, stats);
       }
 
-      // Memory fallback mode
+      // Fallback when DB unreachable (returns zeroed real metrics, never fake demo counts)
       const stats = [
-        { label: "Total revenue", value: "$0", change: "System ready" },
-        { label: "Published events", value: "02", change: "Seeded summits" },
-        { label: "Total exhibitors", value: "01", change: "Verified partner" },
-        { label: "Tickets sold", value: "0", change: "Registration open" },
+        { label: "Total revenue", value: "$0", change: "Awaiting database" },
+        { label: "Published events", value: "00", change: "From operations" },
+        { label: "Total exhibitors", value: "0", change: "Registered organizations" },
+        { label: "Tickets sold", value: "0", change: "Confirmed attendee passes" },
       ];
       return sendSuccess(res, stats);
     } catch (err) {

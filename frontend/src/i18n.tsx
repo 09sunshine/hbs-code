@@ -343,6 +343,12 @@ const copy: Record<string, { fr: string; ht: string }> = {
   Shortlist: { fr: "Présélectionner", ht: "Mete sou lis" },
   "Mark Paid": { fr: "Marquer comme payé", ht: "Mete kòm peye" },
   "View summit": { fr: "Voir le sommet", ht: "Gade somè a" },
+  More: { fr: "Plus", ht: "Plis" },
+  Visitors: { fr: "Visiteurs", ht: "Vizitè yo" },
+  Tickets: { fr: "Billets", ht: "Tikè yo" },
+  Payments: { fr: "Paiements", ht: "Pèman yo" },
+  "Go to Dashboard": { fr: "Tableau de bord", ht: "Tablo bò" },
+  Logout: { fr: "Déconnexion", ht: "Dekonekte" },
 };
 
 const LanguageContext = createContext<{
@@ -490,7 +496,9 @@ export function DocumentTranslator() {
       observer.disconnect();
       mutations.forEach((mutation) => {
         if (mutation.type === "characterData") {
-          translateTextNode(mutation.target as Text, language);
+          const textNode = mutation.target as Text;
+          originals.delete(textNode);
+          translateTextNode(textNode, language);
           return;
         }
         mutation.addedNodes.forEach((node) => {
