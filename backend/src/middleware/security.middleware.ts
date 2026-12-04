@@ -2,12 +2,27 @@ import helmet from "helmet";
 import cors, { CorsOptions } from "cors";
 import { env } from "../config/env.js";
 
+function normalizeOriginEntry(raw?: string): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^['"]+|['"]+$/g, "").trim();
+  if (!cleaned || cleaned.includes("<") || cleaned.includes(">")) return null;
+
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (/[\s;,'"`<>]/.test(parsed.origin)) return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
 function buildTrustedOrigins(): Set<string> {
   const isProd = (process.env.NODE_ENV || env.NODE_ENV) === "production";
   const allowPreviewOrLocal = !isProd || process.env.ALLOW_PLATFORM_PREVIEW_ORIGINS === "true";
 
   const extraOrigins = (process.env.ALLOWED_ORIGINS || "")
-    .split(",")
+    .split(/[\s,;]+/)
     .map((o) => o.trim())
     .filter(Boolean);
 
@@ -15,10 +30,11 @@ function buildTrustedOrigins(): Set<string> {
   const rawList = [primaryFrontend, ...extraOrigins];
 
   const origins = new Set<string>();
-  for (const item of rawList) {
-    if (!item) continue;
-    if (!allowPreviewOrLocal && /localhost|127\.0\.0\.1/i.test(item)) continue;
-    origins.add(item);
+  for (const rawItem of rawList) {
+    const normalized = normalizeOriginEntry(rawItem);
+    if (!normalized) continue;
+    if (!allowPreviewOrLocal && /localhost|127\.0\.0\.1/i.test(normalized)) continue;
+    origins.add(normalized);
   }
 
   if (allowPreviewOrLocal) {
@@ -42,6 +58,9 @@ function buildTrustedOrigins(): Set<string> {
 }
 
 const staticTrustedOrigins = buildTrustedOrigins();
+const cspTrustedConnectOrigins = Array.from(staticTrustedOrigins).filter((o) =>
+  /^https?:\/\/[^\s;,'"`<>]+$/.test(o),
+);
 
 /**
  * Validates whether a request origin is allowed.
@@ -119,7 +138,7 @@ export const securityHeaders = helmet({
           : ["'self'", "data:", "blob:", "https:", "http:"],
       connectSrc: [
         "'self'",
-        ...Array.from(staticTrustedOrigins),
+        ...cspTrustedConnectOrigins,
         "https://accounts.google.com",
         "https://oauth2.googleapis.com",
         "https://open.er-api.com",
