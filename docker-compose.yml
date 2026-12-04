@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: hbs-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hbs_db
+      POSTGRES_USER: hbs_user
+      POSTGRES_PASSWORD: hbs_secure_password_2026
+    ports:
+      - "5432:5432"
+    volumes:
+      - hbs_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hbs_user -d hbs_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: hbs-backend
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      DATABASE_URL: postgres://hbs_user:hbs_secure_password_2026@postgres:5432/hbs_db
+      BETTER_AUTH_SECRET: hbs_production_super_secret_auth_key_2026_xyz
+      BETTER_AUTH_URL: http://localhost:5000
+      FRONTEND_URL: http://localhost:8443
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  hbs_pgdata:

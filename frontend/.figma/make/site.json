@@ -1,0 +1,14 @@
+{
+  "title": "Haitian Business Summit",
+  "description": "Discover Haitian business events, connect with entrepreneurs, book tickets and exhibition spaces, and manage business profiles and event participation.",
+  "icons": {
+    "icon": "/favicon.png"
+  },
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

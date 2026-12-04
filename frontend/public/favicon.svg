@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 300" fill="none">
+  <!-- Bar 1 (Left ramp) -->
+  <polygon points="12,286 142,168 142,286" fill="#FFFFFF"/>
+  <polygon points="98,286 142,228 142,286" fill="#D92534"/>
+  <!-- Bar 2 -->
+  <polygon points="166,155 234,92 234,286 166,286" fill="#FFFFFF"/>
+  <!-- Bar 3 -->
+  <polygon points="256,79 328,18 328,286 256,286" fill="#FFFFFF"/>
+  <!-- Bar 4 (Rightmost slant) -->
+  <polygon points="340,18 376,0 376,286 340,286" fill="#FFFFFF"/>
+</svg>
