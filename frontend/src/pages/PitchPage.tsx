@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Lightbulb, CheckCircle2, ArrowRight, DollarSign, TrendingUp, ShieldCheck } from "lucide-react";
 import { ApiService } from "../services/api.service";
+import { getCurrentLanguage, translate } from "../i18n";
 
 export function PitchPage() {
   const [submitted, setSubmitted] = useState(false);
@@ -38,7 +39,7 @@ export function PitchPage() {
       await ApiService.submitProject(formData);
       setSubmitted(true);
     } catch (err: any) {
-      alert(err.message || "Failed to submit project pitch.");
+      alert(translate(err.message || "Failed to submit project pitch.", getCurrentLanguage()));
     } finally {
       setLoading(false);
     }

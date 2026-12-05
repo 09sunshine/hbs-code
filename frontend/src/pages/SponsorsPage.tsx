@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Award, CheckCircle2, ArrowRight, Sparkles, DollarSign } from "lucide-react";
 import { ApiService } from "../services/api.service";
+import { getCurrentLanguage, translate } from "../i18n";
 
 export function SponsorsPage() {
   const [submitted, setSubmitted] = useState(false);
@@ -154,7 +155,7 @@ export function SponsorsPage() {
       await ApiService.applySponsor(formData);
       setSubmitted(true);
     } catch (err: any) {
-      alert(err.message || "Failed to submit sponsorship application.");
+      alert(translate(err.message || "Failed to submit sponsorship application.", getCurrentLanguage()));
     } finally {
       setLoading(false);
     }

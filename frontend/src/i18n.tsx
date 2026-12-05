@@ -1,355 +1,9 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useState } from "react";
 import { Languages } from "lucide-react";
 import { useLocation } from "react-router-dom";
+import { copy, type Language } from "./translations";
 
-export type Language = "fr" | "en" | "ht";
-
-const copy: Record<string, { fr: string; ht: string }> = {
-  Home: { fr: "Accueil", ht: "Akèy" },
-  About: { fr: "À propos", ht: "Konsènan" },
-  Events: { fr: "Événements", ht: "Evènman" },
-  Exhibitors: { fr: "Exposants", ht: "Ekspozan" },
-  Stories: { fr: "Histoires", ht: "Istwa" },
-  Contact: { fr: "Contact", ht: "Kontak" },
-  "Sign in": { fr: "Connexion", ht: "Konekte" },
-  "Become an exhibitor": { fr: "Devenir exposant", ht: "Vin yon ekspozan" },
-  "HAITI'S PREMIER BUSINESS & ENTREPRENEURSHIP SUMMIT": {
-    fr: "LE SOMMET DE RÉFÉRENCE POUR LES AFFAIRES ET L'ENTREPRENEURIAT EN HAÏTI",
-    ht: "PREMYE SOMÈ BIZNIS AK ANTREPRENARYA ANN AYITI",
-  },
-  "Discover upcoming events": {
-    fr: "Découvrir les prochains événements",
-    ht: "Dekouvri pwochen evènman yo",
-  },
-  "HAITI'S BUSINESS & ENTREPRENEURSHIP PLATFORM": {
-    fr: "LA PLATEFORME HAÏTIENNE DES AFFAIRES ET DE L'ENTREPRENEURIAT",
-    ht: "PLATFÒM BIZNIS AK ANTREPRENARYA AYITI",
-  },
-  "Where Haitian": { fr: "Là où les affaires", ht: "Kote biznis ayisyen" },
-  "business meets": { fr: "haïtiennes rencontrent", ht: "rankontre" },
-  "opportunity.": { fr: "l'opportunité.", ht: "opòtinite." },
-  "Discover businesses, connect with entrepreneurs, showcase your brand and unlock opportunities across Haiti.":
-    {
-      fr: "Découvrez des entreprises, rencontrez des entrepreneurs, valorisez votre marque et accédez à des opportunités partout en Haïti.",
-      ht: "Dekouvri biznis, konekte ak antreprenè, prezante mak ou epi jwenn opòtinite toupatou ann Ayiti.",
-    },
-  "Explore upcoming events": { fr: "Explorer les événements", ht: "Eksplore evènman yo" },
-  "Business connections": { fr: "Connexions d'affaires", ht: "Koneksyon biznis" },
-  "Entrepreneur visibility": { fr: "Visibilité entrepreneuriale", ht: "Vizibilite antreprenè" },
-  "Nationwide opportunities": { fr: "Opportunités nationales", ht: "Opòtinite nan tout peyi a" },
-  "THE HBS EXPERIENCE": { fr: "L'EXPÉRIENCE HBS", ht: "EKSPERYANS HBS" },
-  "Bringing Haiti's business community": {
-    fr: "Rassembler la communauté d'affaires haïtienne",
-    ht: "Rasanble kominote biznis ayisyen an",
-  },
-  "together.": { fr: "ensemble.", ht: "ansanm." },
-  "HBS creates spaces where entrepreneurs, companies, traders and visitors come together to discover opportunities, build meaningful relationships and grow the Haitian business ecosystem.":
-    {
-      fr: "HBS crée des espaces où entrepreneurs, entreprises, commerçants et visiteurs se rencontrent pour découvrir des opportunités, bâtir des relations durables et développer l'écosystème économique haïtien.",
-      ht: "HBS kreye espas kote antreprenè, konpayi, komèsan ak vizitè reyini pou dekouvri opòtinite, bati bon relasyon epi devlope ekosistèm biznis ayisyen an.",
-    },
-  "Discover our mission": { fr: "Découvrir notre mission", ht: "Dekouvri misyon nou" },
-  "UPCOMING EXPERIENCES": { fr: "PROCHAINES EXPÉRIENCES", ht: "PWOCHEN EKSPERYANS" },
-  "Business happens": { fr: "Les affaires prennent vie", ht: "Biznis fèt" },
-  "here.": { fr: "ici.", ht: "isit la." },
-  "Discover the next HBS experience in a city near you.": {
-    fr: "Découvrez la prochaine expérience HBS près de chez vous.",
-    ht: "Dekouvri pwochen eksperyans HBS nan yon vil toupre ou.",
-  },
-  "All cities": { fr: "Toutes les villes", ht: "Tout vil yo" },
-  "View all events": { fr: "Voir tous les événements", ht: "Gade tout evènman yo" },
-  "Why participate": { fr: "Pourquoi participer", ht: "Poukisa pou patisipe" },
-  "More than an exhibition.": { fr: "Plus qu'une exposition.", ht: "Plis pase yon ekspozisyon." },
-  "A world of opportunities.": { fr: "Un monde d'opportunités.", ht: "Yon mond opòtinite." },
-  "Showcase your business": { fr: "Présentez votre entreprise", ht: "Prezante biznis ou" },
-  "Build valuable connections": {
-    fr: "Créez des relations précieuses",
-    ht: "Bati koneksyon ki gen valè",
-  },
-  "Increase your visibility": { fr: "Augmentez votre visibilité", ht: "Ogmante vizibilite ou" },
-  "Discover new opportunities": {
-    fr: "Découvrez de nouvelles opportunités",
-    ht: "Dekouvri nouvo opòtinite",
-  },
-  "EXHIBIT AT HBS": { fr: "EXPOSER À HBS", ht: "EKSPOZE NAN HBS" },
-  "Your business deserves": { fr: "Votre entreprise mérite", ht: "Biznis ou merite" },
-  "to be seen.": { fr: "d'être vue.", ht: "pou moun wè li." },
-  "Reserve your space": { fr: "Réserver votre espace", ht: "Rezève espas ou" },
-  "How it works": { fr: "Comment ça marche", ht: "Kijan sa mache" },
-  "Register your business": { fr: "Inscrivez votre entreprise", ht: "Anrejistre biznis ou" },
-  "Choose your event & space": {
-    fr: "Choisissez votre événement et espace",
-    ht: "Chwazi evènman ak espas ou",
-  },
-  "Confirm your reservation": { fr: "Confirmez votre réservation", ht: "Konfime rezèvasyon ou" },
-  "BUSINESS DIRECTORY": { fr: "ANNUAIRE D'ENTREPRISES", ht: "ANYÈ BIZNIS" },
-  "Meet the businesses": { fr: "Découvrez les entreprises", ht: "Rankontre biznis yo" },
-  "shaping Haiti.": { fr: "qui façonnent Haïti.", ht: "k ap fòme Ayiti." },
-  "Explore all businesses": {
-    fr: "Explorer toutes les entreprises",
-    ht: "Eksplore tout biznis yo",
-  },
-  "View profile": { fr: "Voir le profil", ht: "Gade pwofil la" },
-  Verified: { fr: "Vérifié", ht: "Verifye" },
-  "Stories worth": { fr: "Des histoires à", ht: "Istwa ki merite" },
-  "sharing.": { fr: "partager.", ht: "pataje." },
-  "Read the story": { fr: "Lire l'histoire", ht: "Li istwa a" },
-  "Meet the founders": { fr: "Rencontrer les fondateurs", ht: "Rankontre fondatè yo" },
-  "Powered by partnership": {
-    fr: "Propulsé par nos partenaires",
-    ht: "Patnè nou yo rann sa posib",
-  },
-  "The next story starts here": {
-    fr: "La prochaine histoire commence ici",
-    ht: "Pwochen istwa a kòmanse isit la",
-  },
-  "Be part of Haiti's next": { fr: "Participez à la prochaine", ht: "Fè pati pwochen" },
-  "business story.": { fr: "histoire d'affaires d'Haïti.", ht: "istwa biznis Ayiti." },
-  "Explore events": { fr: "Explorer les événements", ht: "Eksplore evènman yo" },
-  "Connecting Haiti's builders, brands and believers through exceptional business experiences.": {
-    fr: "Connecter les bâtisseurs, les marques et les visionnaires d'Haïti grâce à des expériences d'affaires exceptionnelles.",
-    ht: "Konekte moun k ap bati Ayiti, mak ak vizyonè atravè eksperyans biznis eksepsyonèl.",
-  },
-  Explore: { fr: "Explorer", ht: "Eksplore" },
-  Participate: { fr: "Participer", ht: "Patisipe" },
-  "About HBS": { fr: "À propos de HBS", ht: "Konsènan HBS" },
-  "Upcoming events": { fr: "Événements à venir", ht: "Evènman k ap vini" },
-  "Business directory": { fr: "Annuaire d'entreprises", ht: "Anyè biznis" },
-  "Get a ticket": { fr: "Obtenir un billet", ht: "Pran yon tikè" },
-  "Partner with us": { fr: "Devenir partenaire", ht: "Vin patnè nou" },
-  "Stay in the know": { fr: "Restez informé", ht: "Rete enfòme" },
-  "Email address": { fr: "Adresse e-mail", ht: "Adrès imèl" },
-  "Find your next opportunity.": {
-    fr: "Trouvez votre prochaine opportunité.",
-    ht: "Jwenn pwochen opòtinite ou.",
-  },
-  "Search by city or event": {
-    fr: "Rechercher par ville ou événement",
-    ht: "Chèche pa vil oswa evènman",
-  },
-  "Any date": { fr: "Toutes les dates", ht: "Nenpòt dat" },
-  Upcoming: { fr: "À venir", ht: "K ap vini" },
-  "Explore event": { fr: "Explorer l'événement", ht: "Eksplore evènman an" },
-  "No events found": { fr: "Aucun événement trouvé", ht: "Pa gen evènman" },
-  "Discover businesses built in Haiti.": {
-    fr: "Découvrez des entreprises créées en Haïti.",
-    ht: "Dekouvri biznis ki fèt ann Ayiti.",
-  },
-  "Search businesses": { fr: "Rechercher des entreprises", ht: "Chèche biznis" },
-  Industry: { fr: "Secteur", ht: "Sektè" },
-  City: { fr: "Ville", ht: "Vil" },
-  "All industries": { fr: "Tous les secteurs", ht: "Tout sektè yo" },
-  "Clear filters": { fr: "Effacer les filtres", ht: "Efase filtè yo" },
-  "BOOK YOUR EXPERIENCE": { fr: "RÉSERVEZ VOTRE EXPÉRIENCE", ht: "REZÈVE EKSPERYANS OU" },
-  "Choose how you'll join us.": {
-    fr: "Choisissez comment nous rejoindre.",
-    ht: "Chwazi kijan w ap patisipe.",
-  },
-  "Visitor pass": { fr: "Pass visiteur", ht: "Pas vizitè" },
-  "Get your ticket": { fr: "Obtenir votre billet", ht: "Pran tikè ou" },
-  "Exhibitor space": { fr: "Espace exposant", ht: "Espas ekspozan" },
-  "Reserve a space": { fr: "Réserver un espace", ht: "Rezève yon espas" },
-  "Our purpose": { fr: "Notre raison d'être", ht: "Objektif nou" },
-  "Interviews & stories": { fr: "Entretiens et histoires", ht: "Entèvyou ak istwa" },
-  "Let's connect": { fr: "Échangeons", ht: "Ann konekte" },
-  "How can we help?": { fr: "Comment pouvons-nous vous aider ?", ht: "Kijan nou ka ede ou?" },
-  "Full name": { fr: "Nom complet", ht: "Non konplè" },
-  Message: { fr: "Message", ht: "Mesaj" },
-  "Send message": { fr: "Envoyer le message", ht: "Voye mesaj" },
-  "Create your account": { fr: "Créer votre compte", ht: "Kreye kont ou" },
-  "Member access": { fr: "Accès membre", ht: "Aksè manm" },
-  "Join the HBS community.": {
-    fr: "Rejoignez la communauté HBS.",
-    ht: "Antre nan kominote HBS la.",
-  },
-  "Welcome back.": { fr: "Bon retour.", ht: "Byenveni ankò." },
-  Visitor: { fr: "Visiteur", ht: "Vizitè" },
-  Exhibitor: { fr: "Exposant", ht: "Ekspozan" },
-  Password: { fr: "Mot de passe", ht: "Modpas" },
-  "Phone number": { fr: "Numéro de téléphone", ht: "Nimewo telefòn" },
-  "Remember me": { fr: "Se souvenir de moi", ht: "Sonje mwen" },
-  "Forgot password?": { fr: "Mot de passe oublié ?", ht: "Bliye modpas?" },
-  "Create account": { fr: "Créer un compte", ht: "Kreye kont" },
-  "Continue with Google": { fr: "Continuer avec Google", ht: "Kontinye ak Google" },
-  Overview: { fr: "Vue d'ensemble", ht: "Apèsi" },
-  "My tickets": { fr: "Mes billets", ht: "Tikè mwen" },
-  "Booking history": { fr: "Historique des réservations", ht: "Istwa rezèvasyon" },
-  "Discover events": { fr: "Découvrir les événements", ht: "Dekouvri evènman" },
-  Notifications: { fr: "Notifications", ht: "Notifikasyon" },
-  "My profile": { fr: "Mon profil", ht: "Pwofil mwen" },
-  "Company profile": { fr: "Profil de l'entreprise", ht: "Pwofil konpayi" },
-  "Products & services": { fr: "Produits et services", ht: "Pwodwi ak sèvis" },
-  "Browse events": { fr: "Parcourir les événements", ht: "Gade evènman yo" },
-  "My reservations": { fr: "Mes réservations", ht: "Rezèvasyon mwen" },
-  "Payments & invoices": { fr: "Paiements et factures", ht: "Peman ak fakti" },
-  "Platform overview": { fr: "Vue d'ensemble de la plateforme", ht: "Apèsi platfòm lan" },
-  "Welcome back, Nadia.": { fr: "Bon retour, Nadia.", ht: "Byenveni ankò, Nadia." },
-  "Welcome back, Lakou Atelier.": {
-    fr: "Bon retour, Lakou Atelier.",
-    ht: "Byenveni ankò, Lakou Atelier.",
-  },
-  "Create event": { fr: "Créer un événement", ht: "Kreye evènman" },
-  "Complete profile": { fr: "Compléter le profil", ht: "Konplete pwofil" },
-  "Save preferences": { fr: "Enregistrer les préférences", ht: "Sove preferans" },
-  "Search workspace": { fr: "Rechercher dans l'espace", ht: "Chèche nan espas la" },
-  "Registration open": { fr: "Inscriptions ouvertes", ht: "Enskripsyon ouvè" },
-  "Early access": { fr: "Accès anticipé", ht: "Aksè bonè" },
-  "Coming soon": { fr: "Bientôt disponible", ht: "Ap vini byento" },
-  "2 days": { fr: "2 jours", ht: "2 jou" },
-  "The experience": { fr: "L'expérience", ht: "Eksperyans lan" },
-  "Two days to discover what Haitian business can become.": {
-    fr: "Deux jours pour découvrir le potentiel des entreprises haïtiennes.",
-    ht: "De jou pou dekouvri sa biznis ayisyen ka devni.",
-  },
-  "Event programme": { fr: "Programme de l'événement", ht: "Pwogram evènman an" },
-  "Venue & location": { fr: "Lieu et localisation", ht: "Lokal ak adrès" },
-  "Visitors expected": { fr: "Visiteurs attendus", ht: "Vizitè nou espere" },
-  "Live sessions": { fr: "Sessions en direct", ht: "Sesyon an dirèk" },
-  "Secure reservation · Flexible payment options": {
-    fr: "Réservation sécurisée · Options de paiement flexibles",
-    ht: "Rezèvasyon an sekirite · Opsyon peman fleksib",
-  },
-  "Building the room where opportunity happens.": {
-    fr: "Créer l'espace où naissent les opportunités.",
-    ht: "Kreye espas kote opòtinite fèt.",
-  },
-  "HBS is a national platform designed to make Haitian enterprise more visible, connected and competitive.":
-    {
-      fr: "HBS est une plateforme nationale conçue pour rendre les entreprises haïtiennes plus visibles, connectées et compétitives.",
-      ht: "HBS se yon platfòm nasyonal ki fèt pou rann biznis ayisyen pi vizib, konekte ak konpetitif.",
-    },
-  "Building with conviction: the new generation of Haitian founders": {
-    fr: "Bâtir avec conviction : la nouvelle génération de fondateurs haïtiens",
-    ht: "Bati ak konviksyon: nouvo jenerasyon fondatè ayisyen yo",
-  },
-  "Ideas from the people building Haiti.": {
-    fr: "Les idées de celles et ceux qui bâtissent Haïti.",
-    ht: "Lide moun k ap bati Ayiti yo.",
-  },
-  "Founder journeys, practical insights and perspectives from across the HBS community.": {
-    fr: "Parcours de fondateurs, conseils pratiques et perspectives de la communauté HBS.",
-    ht: "Vwayaj fondatè, konsèy pratik ak pèspektiv kominote HBS la.",
-  },
-  "A conversation can start something meaningful.": {
-    fr: "Une conversation peut faire naître quelque chose d'important.",
-    ht: "Yon konvèsasyon ka kòmanse yon bagay enpòtan.",
-  },
-  "Questions about attending, exhibiting or partnering? Our team is ready to help.": {
-    fr: "Des questions sur la visite, l'exposition ou un partenariat ? Notre équipe est à votre écoute.",
-    ht: "Kesyon sou patisipasyon, ekspozisyon oswa patenarya? Ekip nou pare pou ede.",
-  },
-  "The HBS archive": { fr: "Les archives HBS", ht: "Achiv HBS" },
-  "Moments that move business forward.": {
-    fr: "Des moments qui font avancer les affaires.",
-    ht: "Moman ki fè biznis avanse.",
-  },
-  "A visual record of the connections, products and people that make HBS.": {
-    fr: "Une mémoire visuelle des connexions, produits et personnes qui font HBS.",
-    ht: "Yon achiv vizyèl koneksyon, pwodwi ak moun ki fè HBS.",
-  },
-  "Our national ambition": { fr: "Notre ambition nationale", ht: "Anbisyon nasyonal nou" },
-  "Visibility creates momentum. Connection creates growth.": {
-    fr: "La visibilité crée l'élan. Les connexions créent la croissance.",
-    ht: "Vizibilite kreye elan. Koneksyon kreye kwasans.",
-  },
-  "Latest perspectives": { fr: "Dernières perspectives", ht: "Dènye pèspektiv" },
-  "Meet the people behind the progress.": {
-    fr: "Rencontrez les personnes derrière le progrès.",
-    ht: "Rankontre moun ki dèyè pwogrè a.",
-  },
-  "Contact HBS": { fr: "Contacter HBS", ht: "Kontakte HBS" },
-  "I'm interested in": { fr: "Je suis intéressé par", ht: "Mwen enterese nan" },
-  "Attending an event": { fr: "Participer à un événement", ht: "Patisipe nan yon evènman" },
-  "Exhibiting my business": { fr: "Exposer mon entreprise", ht: "Ekspoze biznis mwen" },
-  "Partnership opportunities": { fr: "Opportunités de partenariat", ht: "Opòtinite patenarya" },
-  "Press & media": { fr: "Presse et médias", ht: "Laprès ak medya" },
-  "Message received": { fr: "Message reçu", ht: "Mesaj resevwa" },
-  "Thank you for reaching out.": {
-    fr: "Merci de nous avoir contactés.",
-    ht: "Mèsi paske ou kontakte nou.",
-  },
-  "Send another message": { fr: "Envoyer un autre message", ht: "Voye yon lòt mesaj" },
-  "Welcome to HBS": { fr: "Bienvenue à HBS", ht: "Byenveni nan HBS" },
-  "Your next opportunity starts here.": {
-    fr: "Votre prochaine opportunité commence ici.",
-    ht: "Pwochen opòtinite ou kòmanse isit la.",
-  },
-  "The business community, all in one place.": {
-    fr: "Toute la communauté d'affaires au même endroit.",
-    ht: "Tout kominote biznis la nan yon sèl kote.",
-  },
-  "Choose how you plan to participate.": {
-    fr: "Choisissez comment vous souhaitez participer.",
-    ht: "Chwazi kijan ou vle patisipe.",
-  },
-  "Sign in to manage your HBS experience.": {
-    fr: "Connectez-vous pour gérer votre expérience HBS.",
-    ht: "Konekte pou jere eksperyans HBS ou.",
-  },
-  "Discover events & manage tickets": {
-    fr: "Découvrez des événements et gérez vos billets",
-    ht: "Dekouvri evènman epi jere tikè",
-  },
-  "Showcase your company": { fr: "Présentez votre entreprise", ht: "Prezante konpayi ou" },
-  "Active reservations": { fr: "Réservations actives", ht: "Rezèvasyon aktif" },
-  "Pending applications": { fr: "Demandes en attente", ht: "Aplikasyon annatant" },
-  "Events participated": { fr: "Événements participés", ht: "Evènman patisipe" },
-  "Total paid": { fr: "Total payé", ht: "Total peye" },
-  "Total revenue": { fr: "Revenu total", ht: "Revni total" },
-  "Total exhibitors": { fr: "Total des exposants", ht: "Total ekspozan" },
-  "Tickets sold": { fr: "Billets vendus", ht: "Tikè vann" },
-  "Revenue over time": { fr: "Évolution des revenus", ht: "Revni atravè tan" },
-  "This year": { fr: "Cette année", ht: "Ane sa a" },
-  "Last year": { fr: "L'année dernière", ht: "Ane pase" },
-  "UPCOMING TICKET": { fr: "PROCHAIN BILLET", ht: "PWOCHEN TIKÈ" },
-  "View digital ticket": { fr: "Voir le billet numérique", ht: "Gade tikè dijital" },
-  "Recommended for you": { fr: "Recommandé pour vous", ht: "Rekòmande pou ou" },
-  "View account": { fr: "Voir le compte", ht: "Gade kont" },
-  "This workspace section is active and ready for live data integration. Use the sidebar to continue exploring the prototype.":
-    {
-      fr: "Cette section est active et prête pour l'intégration de données. Utilisez la barre latérale pour continuer à explorer le prototype.",
-      ht: "Seksyon sa a aktif epi li pare pou entegre done. Sèvi ak meni bò a pou kontinye eksplore pwototip la.",
-    },
-  Roadshow: { fr: "Tournée", ht: "Vwayaj" },
-  "10-City Roadshow": { fr: "Tournée des 10 villes", ht: "Vwayaj 10 vil yo" },
-  "Keynote speakers": { fr: "Conférenciers d'honneur", ht: "Oratè prensipal yo" },
-  Speakers: { fr: "Conférenciers", ht: "Oratè yo" },
-  Partners: { fr: "Partenaires", ht: "Patnè yo" },
-  Sponsors: { fr: "Commanditaires", ht: "Sponnsò yo" },
-  "Sponsor HBS": { fr: "Commanditer HBS", ht: "Sponnsò HBS" },
-  Volunteer: { fr: "Bénévolat", ht: "Volontè" },
-  "Volunteer at HBS": { fr: "Devenir bénévole à HBS", ht: "Vin yon volontè nan HBS" },
-  Pitch: { fr: "Présentation de projet", ht: "Prezante pwojè w" },
-  "Pitch your business": { fr: "Pitcher votre entreprise", ht: "Prezante biznis ou bay envestisè" },
-  "VIP & Experiences": { fr: "VIP & Expériences", ht: "VIP ak Eksperyans" },
-  Community: { fr: "Communauté & Jeunesse", ht: "Kominote ak Jenn" },
-  "Community & Youth": { fr: "Communauté & Jeunesse", ht: "Kominote ak Jenn" },
-  "My applications": { fr: "Mes candidatures", ht: "Kandidati mwen yo" },
-  "B2B Meetings": { fr: "Rencontres B2B", ht: "Rankont B2B" },
-  Volunteers: { fr: "Bénévoles", ht: "Volontè yo" },
-  Projects: { fr: "Projets & Pitch", ht: "Pwojè ak Pitch" },
-  "Audit logs": { fr: "Journaux d'audit", ht: "Jounal sekirite" },
-  "Speaker Proposals & Keynote Candidates": { fr: "Propositions de conférenciers", ht: "Pwopozisyon oratè yo" },
-  "Strategic Partnerships & Institutional Proposals": { fr: "Partenariats stratégiques", ht: "Patenarya estratejik" },
-  "Corporate Sponsorships & Package Commitments": { fr: "Commandites d'entreprises", ht: "Sponnsò kòporasyon yo" },
-  "Volunteer Applications & Field Staff": { fr: "Candidatures de bénévoles", ht: "Kandidati volontè yo" },
-  "Pitch Your Business Dealflow & Project Submissions": { fr: "Soumissions de projets d'entrepreneurs", ht: "Pwojè antreprenè yo" },
-  "System Audit Logs & Security Trail": { fr: "Journaux d'audit système & sécurité", ht: "Jounal odit ak sekirite sistèm nan" },
-  "My Summit Applications & Submissions": { fr: "Mes candidatures au sommet", ht: "Kandidati mwen nan somè a" },
-  "My VIP Passes & Exclusive Experiences": { fr: "Mes passes VIP & Expériences exclusives", ht: "Pas VIP ak Eksperyans eksklizif mwen" },
-  "My B2B Matchmaking Meetings": { fr: "Mes rendez-vous d'affaires B2B", ht: "Randevou biznis B2B mwen yo" },
-  Approve: { fr: "Approuver", ht: "Apwouve" },
-  Reject: { fr: "Rejeter", ht: "Rejte" },
-  Shortlist: { fr: "Présélectionner", ht: "Mete sou lis" },
-  "Mark Paid": { fr: "Marquer comme payé", ht: "Mete kòm peye" },
-  "View summit": { fr: "Voir le sommet", ht: "Gade somè a" },
-  More: { fr: "Plus", ht: "Plis" },
-  Visitors: { fr: "Visiteurs", ht: "Vizitè yo" },
-  Tickets: { fr: "Billets", ht: "Tikè yo" },
-  Payments: { fr: "Paiements", ht: "Pèman yo" },
-  "Go to Dashboard": { fr: "Tableau de bord", ht: "Tablo bò" },
-  Logout: { fr: "Déconnexion", ht: "Dekonekte" },
-};
+export type { Language };
 
 const LanguageContext = createContext<{
   language: Language;
@@ -360,52 +14,408 @@ export function useLanguage() {
   return useContext(LanguageContext);
 }
 
+export function getCurrentLanguage(): Language {
+  try {
+    const saved = localStorage.getItem("hbs-language");
+    if (saved === "en" || saved === "ht" || saved === "fr") return saved;
+  } catch {}
+  return "fr";
+}
+
+function normalizeWs(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
 const originals = new WeakMap<Text, string>();
-const lowercaseCopy = new Map(
-  Object.entries(copy).map(([key, value]) => [key.toLowerCase(), value]),
+const lowercaseCopy = new Map<string, { fr: string; ht: string }>(
+  Object.entries(copy).map(([key, value]) => [normalizeWs(key).toLowerCase(), value]),
 );
 
 // Bidirectional canonical lookup map: maps English, French, and Kreyòl strings to the canonical English key
 const canonicalMap = new Map<string, string>();
 for (const [key, value] of Object.entries(copy)) {
-  canonicalMap.set(key.toLowerCase().trim(), key);
-  if (value.fr) canonicalMap.set(value.fr.toLowerCase().trim(), key);
-  if (value.ht) canonicalMap.set(value.ht.toLowerCase().trim(), key);
+  const normKey = normalizeWs(key).toLowerCase();
+  canonicalMap.set(normKey, key);
+  if (value.fr) canonicalMap.set(normalizeWs(value.fr).toLowerCase(), key);
+  if (value.ht) canonicalMap.set(normalizeWs(value.ht).toLowerCase(), key);
+}
+
+const HT_MONTHS_SHORT = [
+  "janv.",
+  "fev.",
+  "mas",
+  "avr.",
+  "me",
+  "jen",
+  "jiy.",
+  "out",
+  "sèp.",
+  "okt.",
+  "nov.",
+  "des.",
+];
+
+export function formatLocalizedShortMonth(date: Date, language: Language): string {
+  if (language === "ht") {
+    return HT_MONTHS_SHORT[date.getMonth()] || date.toLocaleDateString("fr-FR", { month: "short" });
+  }
+  const locale = language === "fr" ? "fr-FR" : "en-US";
+  return date.toLocaleDateString(locale, { month: "short" });
+}
+
+export function formatLocalizedDateTime(date: Date, language: Language): string {
+  if (language === "ht") {
+    const month = formatLocalizedShortMonth(date, "ht");
+    const day = date.getDate();
+    const hours = date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    return `${day} ${month}, ${hours}`;
+  }
+  const locale = language === "fr" ? "fr-FR" : "en-US";
+  return date.toLocaleDateString(locale, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function translateDynamic(canon: string, language: Language): string | null {
+  if (language === "en") return null;
+
+  let m: RegExpMatchArray | null;
+
+  // "Welcome back, <name>."
+  if ((m = canon.match(/^Welcome back,\s*(.+)\.$/i))) {
+    return language === "fr" ? `Bon retour, ${m[1]}.` : `Byenveni ankò, ${m[1]}.`;
+  }
+  if ((m = canon.match(/^Welcome back,\s*(.+)$/i))) {
+    return language === "fr" ? `Bon retour, ${m[1]}` : `Byenveni ankò, ${m[1]}`;
+  }
+  if ((m = canon.match(/^Welcome to HBS,\s*(.+)!$/i))) {
+    return language === "fr" ? `Bienvenue à HBS, ${m[1]} !` : `Byenveni nan HBS, ${m[1]}!`;
+  }
+
+  // "<N> summit events active in database"
+  if ((m = canon.match(/^(\d+)\s+summit events? active in database$/i))) {
+    const n = Number(m[1]);
+    return language === "fr"
+      ? `${n} sommet${n > 1 ? "s" : ""} actif${n > 1 ? "s" : ""} dans la base de données`
+      : `${n} somè aktif nan baz done a`;
+  }
+
+  // "<N> published summit(s) currently open across Haiti"
+  if ((m = canon.match(/^(\d+)\s+published summits? currently open across Haiti$/i))) {
+    const n = Number(m[1]);
+    return language === "fr"
+      ? `${n} sommet${n > 1 ? "s" : ""} publié${n > 1 ? "s" : ""} actuellement ouvert${n > 1 ? "s" : ""} en Haïti`
+      : `${n} somè pibliye ki ouvè kounye a ann Ayiti`;
+  }
+
+  // "All Cities (N)"
+  if ((m = canon.match(/^All Cities \((\d+)\)$/i))) {
+    return language === "fr" ? `Toutes les villes (${m[1]})` : `Tout vil yo (${m[1]})`;
+  }
+
+  // "HBS <city> is being planned."
+  if ((m = canon.match(/^HBS (.+) is being planned\.$/i))) {
+    return language === "fr"
+      ? `HBS ${m[1]} est en cours de planification.`
+      : `Y ap planifye HBS ${m[1]} kounye a.`;
+  }
+
+  // `No roadshow summits match "<q>"`
+  if ((m = canon.match(/^No roadshow summits match "(.+)"$/i))) {
+    return language === "fr"
+      ? `Aucun sommet ne correspond à « ${m[1]} »`
+      : `Pa gen okenn somè ki koresponn ak « ${m[1]} »`;
+  }
+
+  // "Submitted Role Applications (N)"
+  if ((m = canon.match(/^Submitted Role Applications \((\d+)\)$/i))) {
+    return language === "fr"
+      ? `Demandes de rôles soumises (${m[1]})`
+      : `Aplikasyon wòl yo soumèt (${m[1]})`;
+  }
+
+  // "Vetted Startup Dealflow (N)"
+  if ((m = canon.match(/^Vetted Startup Dealflow \((\d+)\)$/i))) {
+    return language === "fr"
+      ? `Projets de startups validés (${m[1]})`
+      : `Pwojè startup ki valide (${m[1]})`;
+  }
+
+  // "<N> record(s)"
+  if ((m = canon.match(/^(\d+)\s+record\(s\)$/i))) {
+    const n = Number(m[1]);
+    return language === "fr"
+      ? `${n} dossier${n > 1 ? "s" : ""}`
+      : `${n} dosye`;
+  }
+
+  // "<N>% complete"
+  if ((m = canon.match(/^(\d+)% complete$/i))) {
+    return language === "fr" ? `${m[1]}% complété` : `${m[1]}% konplete`;
+  }
+
+  // Role Hub Dynamic Headings & Buttons
+  if ((m = canon.match(/^Apply for (.+)$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr" ? `Postuler : ${roleTranslated}` : `Aplike pou : ${roleTranslated}`;
+  }
+  if ((m = canon.match(/^Open (.+) Hub$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr" ? `Ouvrir l'espace ${roleTranslated}` : `Ouvri espas ${roleTranslated}`;
+  }
+  if ((m = canon.match(/^(.+) Dashboard$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr" ? `Tableau de bord ${roleTranslated}` : `Tablo bò ${roleTranslated}`;
+  }
+  if ((m = canon.match(/^(.+) Workspace$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr" ? `Espace ${roleTranslated}` : `Espas ${roleTranslated}`;
+  }
+  if ((m = canon.match(/^(.+) Access Required$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr" ? `Accès ${roleTranslated} requis` : `Aksè ${roleTranslated} obligatwa`;
+  }
+  if ((m = canon.match(/^(.+) Profile & Credentials$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr"
+      ? `Profil et accréditations : ${roleTranslated}`
+      : `Pwofil ak akreditasyon : ${roleTranslated}`;
+  }
+  if ((m = canon.match(/^(.+) Hub$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr" ? `Espace ${roleTranslated}` : `Espas ${roleTranslated}`;
+  }
+  if ((m = canon.match(/^Manage your approved (.+) credentials and summit activities\.$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr"
+      ? `Gérez vos accréditations (${roleTranslated}) et activités au sommet.`
+      : `Jere akreditasyon (${roleTranslated}) ak aktivite ou nan somè a.`;
+  }
+  if ((m = canon.match(/^Your (.+) title or entity$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr"
+      ? `Votre titre ou organisation (${roleTranslated})`
+      : `Tit oswa antite ou (${roleTranslated})`;
+  }
+  if ((m = canon.match(/^Grant Role to (.+)$/i))) {
+    return language === "fr" ? `Attribuer un rôle à ${m[1]}` : `Bay ${m[1]} yon wòl`;
+  }
+  if ((m = canon.match(/^Revoke (.+)$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr" ? `Révoquer ${roleTranslated}` : `Retire ${roleTranslated}`;
+  }
+  if ((m = canon.match(/^Application for (.+) submitted!$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr"
+      ? `Demande pour ${roleTranslated} soumise !`
+      : `Demann pou ${roleTranslated} soumèt!`;
+  }
+  if ((m = canon.match(/^Switched workspace to (.+)\.$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr"
+      ? `Espace basculé vers ${roleTranslated}.`
+      : `Ou chanje sou espas ${roleTranslated}.`;
+  }
+  if ((m = canon.match(/^(.+) workspace profile updated\.$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr"
+      ? `Profil ${roleTranslated} mis à jour.`
+      : `Pwofil ${roleTranslated} la mete ajou.`;
+  }
+  if ((m = canon.match(/^Role application (approved|rejected|under_review)\.$/i))) {
+    const st = translate(m[1], language).toLowerCase();
+    return language === "fr" ? `Demande de rôle : ${st}.` : `Demann wòl la : ${st}.`;
+  }
+  if ((m = canon.match(/^Granted (.+) to (.+)\.$/i))) {
+    const roleTranslated = translate(m[1], language);
+    return language === "fr"
+      ? `${roleTranslated} attribué à ${m[2]}.`
+      : `Yo bay ${m[2]} wòl ${roleTranslated}.`;
+  }
+  if ((m = canon.match(/^User account (active|suspended)\.$/i))) {
+    const st = translate(m[1], language).toLowerCase();
+    return language === "fr" ? `Compte utilisateur : ${st}.` : `Kont itilizatè a : ${st}.`;
+  }
+
+  // Event & Pricing Dynamic Labels
+  if ((m = canon.match(/^Capacity:\s*(.+)$/i))) {
+    return language === "fr" ? `Capacité : ${m[1]}` : `Kapasite : ${m[1]}`;
+  }
+  if ((m = canon.match(/^From\s+(.+)$/i))) {
+    return language === "fr" ? `À partir de ${m[1]}` : `Apati de ${m[1]}`;
+  }
+  if ((m = canon.match(/^Pay\s+(.+)$/i))) {
+    return language === "fr" ? `Payer ${m[1]}` : `Peye ${m[1]}`;
+  }
+  if ((m = canon.match(/^Confirm & Pay\s+(.+)$/i))) {
+    return language === "fr" ? `Confirmer et payer ${m[1]}` : `Konfime epi peye ${m[1]}`;
+  }
+  if ((m = canon.match(/^Reserve Space ·\s*(.+)$/i))) {
+    return language === "fr" ? `Réserver l'espace · ${m[1]}` : `Rezève espas la · ${m[1]}`;
+  }
+  if ((m = canon.match(/^Book now ·\s*(.+)$/i))) {
+    return language === "fr" ? `Réserver maintenant · ${m[1]}` : `Rezève kounye a · ${m[1]}`;
+  }
+  if ((m = canon.match(/^Full two-day access from\s+(.+)$/i))) {
+    return language === "fr"
+      ? `Accès complet 2 jours dès ${m[1]}`
+      : `Aksè konplè pou 2 jou apati de ${m[1]}`;
+  }
+  if ((m = canon.match(/^Showcase your business from\s+(.+)$/i))) {
+    return language === "fr"
+      ? `Exposez votre entreprise dès ${m[1]}`
+      : `Prezante biznis ou apati de ${m[1]}`;
+  }
+  if ((m = canon.match(/^2 days ·\s*(.+)$/i))) {
+    const tail = translate(m[1], language);
+    return language === "fr" ? `2 jours · ${tail}` : `2 jou · ${tail}`;
+  }
+  if ((m = canon.match(/^Mobile charge:\s*~HTG ([^\s]+) \(@ 1 USD = ([^\s]+) HTG live market rate\)$/i))) {
+    return language === "fr"
+      ? `Montant mobile : ~${m[1]} HTG (@ 1 USD = ${m[2]} HTG taux du marché)`
+      : `Montan mobil : ~${m[1]} HTG (@ 1 USD = ${m[2]} HTG to mache a)`;
+  }
+
+  // Summit Admin Mutation Toasts & File Upload Indicator
+  if ((m = canon.match(/^Selected:\s*(.+)$/i))) {
+    return language === "fr" ? `Sélectionné : ${m[1]}` : `Chwazi : ${m[1]}`;
+  }
+  if ((m = canon.match(/^Summit "(.+)" published live in Supabase database!$/i))) {
+    return language === "fr"
+      ? `Sommet « ${m[1]} » publié en direct dans la base de données !`
+      : `Somè « ${m[1]} » pibliye an dirèk nan baz done a!`;
+  }
+  if ((m = canon.match(/^Summit "(.+)" updated live in Supabase\.$/i))) {
+    return language === "fr"
+      ? `Sommet « ${m[1]} » mis à jour dans la base de données.`
+      : `Somè « ${m[1]} » mete ajou nan baz done a.`;
+  }
+  if ((m = canon.match(/^Summit "(.+)" deleted from database\.$/i))) {
+    return language === "fr"
+      ? `Sommet « ${m[1]} » supprimé de la base de données.`
+      : `Somè « ${m[1]} » efase nan baz done a.`;
+  }
+  if ((m = canon.match(/^Project score updated to (\d+\/100) and marked as (.+)\.$/i))) {
+    const st = translate(m[2], language);
+    return language === "fr"
+      ? `Score mis à jour (${m[1]}) et statut défini sur ${st}.`
+      : `Nòt la mete ajou (${m[1]}) epi estati a pase sou ${st}.`;
+  }
+  if ((m = canon.match(/^(.+) preferences saved\.$/i))) {
+    const titleT = translate(m[1], language);
+    return language === "fr"
+      ? `Préférences (${titleT}) enregistrées.`
+      : `Preferans pou ${titleT} yo anrejistre.`;
+  }
+
+  // Misc Dynamic Strings (Auth countdown, Checkout, B2B, Booths)
+  if ((m = canon.match(/^Resend code in (\d+)s$/i))) {
+    return language === "fr" ? `Renvoyer le code dans ${m[1]}s` : `Revoye kòd la nan ${m[1]}s`;
+  }
+  if ((m = canon.match(/^Resend in (\d+)s$/i))) {
+    return language === "fr" ? `Renvoyer dans ${m[1]}s` : `Revoye nan ${m[1]}s`;
+  }
+  if ((m = canon.match(/^Enter the 6-digit code sent to (.+) and choose your new password\.$/i))) {
+    return language === "fr"
+      ? `Saisissez le code à 6 chiffres envoyé à ${m[1]} et choisissez votre nouveau mot de passe.`
+      : `Antre kòd 6 chif nou voye bay ${m[1]} epi chwazi nouvo modpas ou.`;
+  }
+  if ((m = canon.match(/^Meeting with\s+(.+)$/i))) {
+    return language === "fr" ? `Rendez-vous avec ${m[1]}` : `Rankont ak ${m[1]}`;
+  }
+  if ((m = canon.match(/^Location:\s*(.+)$/i))) {
+    return language === "fr" ? `Lieu : ${m[1]}` : `Kote : ${m[1]}`;
+  }
+  if ((m = canon.match(/^Booth\s+(.+)$/i))) {
+    return language === "fr" ? `Stand ${m[1]}` : `Kanpe ${m[1]}`;
+  }
+
+  return null;
 }
 
 export function translate(value: string, language: Language): string {
   if (!value) return value;
-  const trimmed = value.trim();
+  const trimmed = normalizeWs(value);
+  if (!trimmed) return value;
+
   const canon = canonicalMap.get(trimmed.toLowerCase()) ?? trimmed;
   if (language === "en") return canon;
+
   const match = copy[canon] ?? lowercaseCopy.get(canon.toLowerCase());
-  return match?.[language] ?? canon;
+  if (match?.[language]) return match[language];
+
+  const dynamicMatch = translateDynamic(canon, language);
+  if (dynamicMatch) return dynamicMatch;
+
+  return canon;
 }
 
 function translateTextNode(node: Text, language: Language) {
   if (node.parentElement?.closest("[data-no-translate]")) return;
   const current = node.nodeValue ?? "";
-  const trimmed = current.trim();
+  const trimmed = normalizeWs(current);
   if (!trimmed) return;
 
-  // Resolve canonical key through bidirectional map or stored canonical text
+  // Check if current DOM text matches any known string directly
   let canon = canonicalMap.get(trimmed.toLowerCase());
   if (!canon) {
     const prev = originals.get(node);
     if (prev) {
-      canon = canonicalMap.get(prev.toLowerCase()) ?? prev;
+      // If React changed the underlying canonical text cleanly (and not just our own previous translation), refresh it
+      const prevTranslated = translate(prev, language);
+      const prevEn = translate(prev, "en");
+      if (trimmed === normalizeWs(prevTranslated) || trimmed === normalizeWs(prevEn)) {
+        canon = canonicalMap.get(prev.toLowerCase()) ?? prev;
+      } else {
+        canon = trimmed;
+      }
+    } else {
+      canon = trimmed;
     }
   }
 
-  if (canon) {
-    originals.set(node, canon);
-    const target = language === "en" ? canon : (copy[canon]?.[language] ?? canon);
-    if (target && target !== trimmed) {
-      node.nodeValue = current.replace(trimmed, target);
+  originals.set(node, canon);
+  const target = translate(canon, language);
+  if (target && target !== trimmed) {
+    const leadMatch = current.match(/^\s*/)?.[0] ?? "";
+    const trailMatch = current.match(/\s*$/)?.[0] ?? "";
+    node.nodeValue = `${leadMatch}${target}${trailMatch}`;
+  }
+}
+
+function translateAttribute(el: Element, attr: "placeholder" | "title" | "aria-label", language: Language) {
+  if (el.closest("[data-no-translate]")) return;
+  const raw = el.getAttribute(attr);
+  if (!raw) return;
+  const trimmed = normalizeWs(raw);
+  if (!trimmed) return;
+
+  const dataKey = `original${attr[0].toUpperCase()}${attr.slice(1).replace(/-([a-z])/g, (_, c) => c.toUpperCase())}`;
+  const htmlEl = el as HTMLElement;
+  const saved = htmlEl.dataset[dataKey];
+
+  let canon = canonicalMap.get(trimmed.toLowerCase());
+  if (!canon) {
+    if (saved) {
+      const savedTranslated = normalizeWs(translate(saved, language));
+      if (trimmed === savedTranslated || trimmed === normalizeWs(saved)) {
+        canon = canonicalMap.get(saved.toLowerCase()) ?? saved;
+      } else {
+        canon = trimmed;
+      }
+    } else {
+      canon = trimmed;
     }
-  } else {
-    // Record as potential canonical text
-    originals.set(node, trimmed);
+  }
+
+  htmlEl.dataset[dataKey] = canon;
+  const target = translate(canon, language);
+  if (target && target !== raw) {
+    el.setAttribute(attr, target);
   }
 }
 
@@ -419,13 +429,14 @@ export function translateTree(root: ParentNode | null, language: Language) {
   }
 
   root
-    .querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[placeholder]")
-    .forEach((input) => {
-      if (input.closest("[data-no-translate]")) return;
-      const original = input.dataset.originalPlaceholder ?? input.placeholder;
-      input.dataset.originalPlaceholder = original;
-      input.placeholder = translate(original, language);
-    });
+    .querySelectorAll("[placeholder]")
+    .forEach((el) => translateAttribute(el, "placeholder", language));
+  root
+    .querySelectorAll("[title]")
+    .forEach((el) => translateAttribute(el, "title", language));
+  root
+    .querySelectorAll("[aria-label]")
+    .forEach((el) => translateAttribute(el, "aria-label", language));
 }
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
@@ -438,7 +449,6 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     setLanguageState(newLang);
     localStorage.setItem("hbs-language", newLang);
     document.documentElement.lang = newLang;
-    // Instantly translate DOM synchronously so there is 0 lag and no refresh needed
     try {
       const root = document.getElementById("root");
       if (root) {
@@ -491,6 +501,8 @@ export function DocumentTranslator() {
       subtree: true,
       childList: true,
       characterData: true,
+      attributes: true,
+      attributeFilter: ["placeholder", "title", "aria-label"],
     };
     const observer = new MutationObserver((mutations) => {
       observer.disconnect();
@@ -499,6 +511,13 @@ export function DocumentTranslator() {
           const textNode = mutation.target as Text;
           originals.delete(textNode);
           translateTextNode(textNode, language);
+          return;
+        }
+        if (mutation.type === "attributes" && mutation.target instanceof Element) {
+          const attr = mutation.attributeName as "placeholder" | "title" | "aria-label";
+          if (attr === "placeholder" || attr === "title" || attr === "aria-label") {
+            translateAttribute(mutation.target, attr, language);
+          }
           return;
         }
         mutation.addedNodes.forEach((node) => {

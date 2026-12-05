@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { HeartHandshake, CheckCircle2, ArrowRight, ShieldCheck, Award, Users, Clock, Sparkles } from "lucide-react";
 import { ApiService } from "../services/api.service";
+import { getCurrentLanguage, translate } from "../i18n";
 
 export function VolunteerPage() {
   const [submitted, setSubmitted] = useState(false);
@@ -73,7 +74,7 @@ export function VolunteerPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (formData.preferredRoles.length === 0) {
-      alert("Please select at least one preferred volunteer role.");
+      alert(translate("Please select at least one preferred volunteer role.", getCurrentLanguage()));
       return;
     }
     setLoading(true);
@@ -81,7 +82,7 @@ export function VolunteerPage() {
       await ApiService.applyVolunteer(formData);
       setSubmitted(true);
     } catch (err: any) {
-      alert(err.message || "Failed to submit volunteer application.");
+      alert(translate(err.message || "Failed to submit volunteer application.", getCurrentLanguage()));
     } finally {
       setLoading(false);
     }

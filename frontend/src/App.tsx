@@ -60,7 +60,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { DocumentTranslator, LanguageProvider, LanguageToggle } from "./i18n";
+import { DocumentTranslator, formatLocalizedShortMonth, getCurrentLanguage, LanguageProvider, LanguageToggle, translate, useLanguage, type Language } from "./i18n";
 import { ApiService } from "./services/api.service";
 import { API_BASE, invalidateApiCache, onApiCacheInvalidate } from "./api/client";
 import {
@@ -310,6 +310,7 @@ function notify(message: string, _type?: "success" | "error" | "info" | string) 
 
 function ToastViewport() {
   const [message, setMessage] = useState("");
+  const { language } = useLanguage();
 
   useEffect(() => {
     let timer = 0;
@@ -336,7 +337,7 @@ function ToastViewport() {
           exit={{ opacity: 0, y: 12, scale: 0.98 }}
         >
           <Check size={17} />
-          {message}
+          {translate(message, language)}
         </motion.div>
       )}
     </AnimatePresence>
@@ -1160,14 +1161,15 @@ function Home() {
   );
 }
 
-function formatEventDates(event: any): string {
+function formatEventDates(event: any, lang?: Language): string {
+  const activeLang = lang ?? getCurrentLanguage();
   if (event.startDate && event.endDate) {
     try {
       const s = new Date(event.startDate);
       const e = new Date(event.endDate);
       if (!isNaN(s.getTime()) && !isNaN(e.getTime())) {
-        const sMonth = s.toLocaleDateString(undefined, { month: "short" });
-        const eMonth = e.toLocaleDateString(undefined, { month: "short" });
+        const sMonth = formatLocalizedShortMonth(s, activeLang);
+        const eMonth = formatLocalizedShortMonth(e, activeLang);
         const sDay = s.getDate();
         const eDay = e.getDate();
         const year = e.getFullYear();
@@ -1182,8 +1184,9 @@ function formatEventDates(event: any): string {
 }
 
 function EventCard({ event, large = false }: { event: any; large?: boolean }) {
+  const { language } = useLanguage();
   const thumbnail = event.coverImageUrl || event.image || "/images/event.webp";
-  const dateStr = formatEventDates(event);
+  const dateStr = formatEventDates(event, language);
   return (
     <article className={`event-card ${large ? "large" : ""}`}>
       <Link to={`/events/${event.slug}`} className="event-image">
@@ -1396,6 +1399,7 @@ function EventsPage() {
 
 function EventDetail() {
   const { slug } = useParams();
+  const { language } = useLanguage();
   const [eventData, setEventData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [bookingMode, setBookingMode] = useState<"none" | "visitor" | "exhibitor">("none");
@@ -1470,7 +1474,7 @@ function EventDetail() {
           <h1>{event.title}</h1>
           <div>
             <b>
-              <CalendarDays /> {formatEventDates(event)}
+              <CalendarDays /> {formatEventDates(event, language)}
             </b>
             <b>
               <MapPin /> {event.venue || event.venueName || "Convention Center"}
@@ -2140,10 +2144,10 @@ function ContactForm() {
         <label>
           I'm interested in
           <select value={interest} onChange={(e) => setInterest(e.target.value)}>
-            <option>Attending an event</option>
-            <option>Exhibiting my business</option>
-            <option>Partnership opportunities</option>
-            <option>Press & media</option>
+            <option value="Attending an event">Attending an event</option>
+            <option value="Exhibiting my business">Exhibiting my business</option>
+            <option value="Partnership opportunities">Partnership opportunities</option>
+            <option value="Press & media">Press & media</option>
           </select>
         </label>
         <label>
@@ -3630,6 +3634,7 @@ function DashboardPlaceholder({
   onOpenEditEvent?: (event: any) => void;
 }) {
   const cacheKey = `${role}:${title}`;
+  const { language } = useLanguage();
   const [rawItems, setItems] = useState<any[]>(() => dashboardDataCache.get(cacheKey) || []);
   const [loading, setLoading] = useState<boolean>(() => !dashboardDataCache.has(cacheKey));
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -3790,7 +3795,7 @@ function DashboardPlaceholder({
                     </td>
                     <td style={{ padding: 12 }}>{e.city}</td>
                     <td style={{ padding: 12 }}>
-                      <div style={{ fontSize: 13, fontWeight: 600, color: "var(--crimson)" }}>{formatEventDates(e)}</div>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: "var(--crimson)" }}>{formatEventDates(e, language)}</div>
                       <small style={{ color: "#777" }}>{e.hoursDisplay || "09:00 AM — 06:00 PM"}</small>
                     </td>
                     <td style={{ padding: 12 }}><b>{e.price || e.priceDisplay || "$25"}</b></td>

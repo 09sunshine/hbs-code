@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { CheckCircle2, ArrowRight, Lightbulb, Users, Building, ShieldCheck } from "lucide-react";
 import { ApiService } from "../services/api.service";
+import { getCurrentLanguage, translate } from "../i18n";
 
 export function CommunityPage() {
   const [activeTab, setActiveTab] = useState<"community" | "youth">("community");
@@ -49,7 +50,7 @@ export function CommunityPage() {
       await ApiService.submitCommunity(communityForm);
       setSubmitted(true);
     } catch (err: any) {
-      alert(err.message || "Failed to submit community initiative.");
+      alert(translate(err.message || "Failed to submit community initiative.", getCurrentLanguage()));
     } finally {
       setLoading(false);
     }
@@ -62,7 +63,7 @@ export function CommunityPage() {
       await ApiService.applyYouth(youthForm);
       setSubmitted(true);
     } catch (err: any) {
-      alert(err.message || "Failed to submit youth application.");
+      alert(translate(err.message || "Failed to submit youth application.", getCurrentLanguage()));
     } finally {
       setLoading(false);
     }

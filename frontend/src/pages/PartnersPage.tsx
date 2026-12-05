@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Handshake, CheckCircle2, ArrowRight, Building, Globe, Mail, Phone } from "lucide-react";
 import { ApiService } from "../services/api.service";
+import { getCurrentLanguage, translate } from "../i18n";
 
 export function PartnersPage() {
   const [submitted, setSubmitted] = useState(false);
@@ -28,7 +29,7 @@ export function PartnersPage() {
       await ApiService.applyPartner(formData);
       setSubmitted(true);
     } catch (err: any) {
-      alert(err.message || "Failed to submit partnership application.");
+      alert(translate(err.message || "Failed to submit partnership application.", getCurrentLanguage()));
     } finally {
       setLoading(false);
     }

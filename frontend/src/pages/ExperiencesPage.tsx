@@ -2,7 +2,10 @@ import React, { useState, useEffect } from "react";
 import { Sparkles, CalendarDays, MapPin, Ticket, CheckCircle2, ArrowRight, CreditCard, ShieldCheck, AlertCircle, RefreshCw, Search } from "lucide-react";
 import { ApiService } from "../services/api.service";
 
+import { formatLocalizedDateTime, getCurrentLanguage, translate, useLanguage } from "../i18n";
+
 export function ExperiencesPage() {
+  const { language } = useLanguage();
   const [experiences, setExperiences] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -230,7 +233,7 @@ export function ExperiencesPage() {
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <CalendarDays size={16} style={{ color: "var(--crimson)" }} />
-                    <span>{new Date(exp.scheduledAt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+                    <span>{formatLocalizedDateTime(new Date(exp.scheduledAt), language)}</span>
                   </div>
                 </div>
               </div>
