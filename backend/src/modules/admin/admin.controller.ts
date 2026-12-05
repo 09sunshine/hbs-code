@@ -189,6 +189,13 @@ export class AdminController {
    */
   static async listEvents(_req: Request, res: Response, next: NextFunction) {
     try {
+      const cacheVersion = (await redisClient.get("cache:v:events")) || "1";
+      const cacheKey = `admin:events:v${cacheVersion}`;
+      const cached = await redisClient.get(cacheKey);
+      if (cached) {
+        return sendSuccess(res, JSON.parse(cached));
+      }
+
       const isConnected = await checkDatabaseConnection();
       if (isConnected) {
         const eventList = await db
@@ -198,20 +205,30 @@ export class AdminController {
             title: events.title,
             city: cities.name,
             date: events.dateDisplay,
+            dateDisplay: events.dateDisplay,
+            startDate: events.startDate,
+            endDate: events.endDate,
+            hoursDisplay: events.hoursDisplay,
             venue: venues.name,
+            venueAddress: venues.address,
             price: events.priceDisplay,
+            priceDisplay: events.priceDisplay,
             exhibitors: events.exhibitorsDisplay,
             image: events.coverImageUrl,
+            coverImageUrl: events.coverImageUrl,
             status: events.status,
             isPublished: events.isPublished,
             visitorsExpected: events.visitorsExpected,
             liveSessions: events.liveSessionsCount,
+            leadStory: events.leadStory,
+            description: events.description,
           })
           .from(events)
           .leftJoin(cities, eq(events.cityId, cities.id))
           .leftJoin(venues, eq(events.venueId, venues.id))
           .orderBy(desc(events.createdAt));
 
+        await redisClient.set(cacheKey, JSON.stringify(eventList), "EX", 30);
         return sendSuccess(res, eventList);
       }
 
@@ -227,11 +244,12 @@ export class AdminController {
   static async createEvent(req: Request, res: Response, next: NextFunction) {
     try {
       const data = req.body;
-      const title = data.title || "New Summit Event";
+      const title = String(data.title || "New Summit Event").trim();
       const slug = data.slug || `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-4)}`;
-      const cityName = data.city || "Port-au-Prince";
+      const cityName = String(data.city || "Port-au-Prince").trim();
       const dateDisplay = data.dateDisplay || data.date || "TBD";
-      const venueName = data.venue || "Convention Center";
+      const venueName = String(data.venue || "Convention Center").trim();
+      const venueAddress = String(data.venueAddress || `${cityName}, Haiti`).trim();
       const priceDisplay = data.price || "$25";
       const hoursDisplay = data.hoursDisplay || "09:00 AM — 06:00 PM (EDT / Haiti Time)";
       const coverImageUrl = data.coverImageUrl || data.thumbnail || data.image || "/images/event.webp";
@@ -241,14 +259,13 @@ export class AdminController {
       const isConnected = await checkDatabaseConnection();
 
       if (isConnected) {
-        // 1. Get or create City
-        let cityId: string;
-        const existingCity = await db
-          .select({ id: cities.id })
-          .from(cities)
-          .where(eq(cities.name, cityName))
-          .limit(1);
+        // Lookup city & venue concurrently for sub-100ms response
+        const [existingCity, existingVenue] = await Promise.all([
+          db.select({ id: cities.id }).from(cities).where(eq(cities.name, cityName)).limit(1),
+          db.select({ id: venues.id }).from(venues).where(eq(venues.name, venueName)).limit(1),
+        ]);
 
+        let cityId: string;
         if (existingCity.length > 0) {
           cityId = existingCity[0].id;
         } else {
@@ -256,21 +273,20 @@ export class AdminController {
             .insert(cities)
             .values({
               name: cityName,
-              slug: cityName.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+              slug: `${cityName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-3)}`,
               department: "Haiti",
             })
+            .onConflictDoNothing()
             .returning({ id: cities.id });
-          cityId = newCity[0].id;
+          if (newCity.length > 0) {
+            cityId = newCity[0].id;
+          } else {
+            const retryCity = await db.select({ id: cities.id }).from(cities).where(eq(cities.name, cityName)).limit(1);
+            cityId = retryCity[0].id;
+          }
         }
 
-        // 2. Get or create Venue
         let venueId: string;
-        const existingVenue = await db
-          .select({ id: venues.id })
-          .from(venues)
-          .where(eq(venues.name, venueName))
-          .limit(1);
-
         if (existingVenue.length > 0) {
           venueId = existingVenue[0].id;
         } else {
@@ -279,14 +295,13 @@ export class AdminController {
             .values({
               cityId,
               name: venueName,
-              address: data.venueAddress || `${cityName}, Haiti`,
+              address: venueAddress,
               capacity: 2500,
             })
             .returning({ id: venues.id });
           venueId = newVenue[0].id;
         }
 
-        // 3. Insert Event
         const newEventRows = await db
           .insert(events)
           .values({
@@ -300,9 +315,9 @@ export class AdminController {
             hoursDisplay,
             priceDisplay,
             coverImageUrl,
-            status: "Registration open",
-            isPublished: true,
-            isFeatured: true,
+            status: data.status || "Registration open",
+            isPublished: data.isPublished !== undefined ? Boolean(data.isPublished) : true,
+            isFeatured: data.isFeatured !== undefined ? Boolean(data.isFeatured) : true,
             visitorsExpected: data.visitorsExpected || 1500,
             liveSessionsCount: data.liveSessions || 12,
             leadStory: data.leadStory || "Connecting visionary founders and business leaders across Haiti.",
@@ -312,12 +327,25 @@ export class AdminController {
 
         await Promise.all([
           redisClient.incr("cache:v:admin"),
-          redisClient.del("events:list:{}"),
+          redisClient.incr("cache:v:events"),
         ]).catch(() => {});
 
         logger.info({ eventId: newEventRows[0]?.id, title, city: cityName }, "Admin published new summit live in database.");
 
-        return sendSuccess(res, newEventRows[0], "Summit event created successfully and published live in database.", 201);
+        return sendSuccess(
+          res,
+          {
+            ...newEventRows[0],
+            city: cityName,
+            venue: venueName,
+            venueAddress,
+            date: newEventRows[0].dateDisplay,
+            price: newEventRows[0].priceDisplay,
+            image: newEventRows[0].coverImageUrl,
+          },
+          "Summit event created successfully and published live in database.",
+          201,
+        );
       }
 
       const memoryEvent = {
@@ -333,11 +361,202 @@ export class AdminController {
         image: coverImageUrl,
         coverImageUrl,
         status: "Registration open",
-        visitorsExpected: 1500,
-        liveSessions: 12,
+        isPublished: true,
       };
+      return sendSuccess(res, memoryEvent, "Summit event created.", 201);
+    } catch (err) {
+      next(err);
+    }
+  }
 
-      return sendSuccess(res, memoryEvent, "Summit event created successfully.", 201);
+  /**
+   * Edit / Update an existing Summit Event (sub-100ms fast DB update + instant cache invalidation)
+   */
+  static async updateEvent(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+      if (!isUuid) {
+        throw AppError.badRequest("Valid event UUID is required.");
+      }
+
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) {
+        throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+      }
+
+      const data = req.body || {};
+
+      const existingRows = await db
+        .select({
+          id: events.id,
+          cityId: events.cityId,
+          venueId: events.venueId,
+          cityName: cities.name,
+          venueName: venues.name,
+          venueAddress: venues.address,
+        })
+        .from(events)
+        .leftJoin(cities, eq(events.cityId, cities.id))
+        .leftJoin(venues, eq(events.venueId, venues.id))
+        .where(eq(events.id, id))
+        .limit(1);
+
+      if (existingRows.length === 0) {
+        throw AppError.notFound("Summit event not found.");
+      }
+
+      const current = existingRows[0];
+      let nextCityId = current.cityId;
+      let nextVenueId = current.venueId;
+      let resolvedCityName = current.cityName || "Port-au-Prince";
+      let resolvedVenueName = current.venueName || "Convention Center";
+      let resolvedVenueAddress = current.venueAddress || `${resolvedCityName}, Haiti`;
+
+      const requestedCity = typeof data.city === "string" && data.city.trim() ? data.city.trim() : null;
+      const requestedVenue = typeof data.venue === "string" && data.venue.trim() ? data.venue.trim() : null;
+      const requestedVenueAddr = typeof data.venueAddress === "string" && data.venueAddress.trim() ? data.venueAddress.trim() : null;
+
+      if (requestedCity && requestedCity.toLowerCase() !== resolvedCityName.toLowerCase()) {
+        resolvedCityName = requestedCity;
+        const foundCity = await db.select({ id: cities.id }).from(cities).where(eq(cities.name, requestedCity)).limit(1);
+        if (foundCity.length > 0) {
+          nextCityId = foundCity[0].id;
+        } else {
+          const insertedCity = await db
+            .insert(cities)
+            .values({
+              name: requestedCity,
+              slug: `${requestedCity.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-3)}`,
+              department: "Haiti",
+            })
+            .returning({ id: cities.id });
+          nextCityId = insertedCity[0].id;
+        }
+      }
+
+      if (requestedVenue && requestedVenue.toLowerCase() !== resolvedVenueName.toLowerCase()) {
+        resolvedVenueName = requestedVenue;
+        resolvedVenueAddress = requestedVenueAddr || `${resolvedCityName}, Haiti`;
+        const foundVenue = await db.select({ id: venues.id, address: venues.address }).from(venues).where(eq(venues.name, requestedVenue)).limit(1);
+        if (foundVenue.length > 0) {
+          nextVenueId = foundVenue[0].id;
+          if (requestedVenueAddr && foundVenue[0].address !== requestedVenueAddr) {
+            await db.update(venues).set({ address: requestedVenueAddr, cityId: nextCityId }).where(eq(venues.id, nextVenueId));
+          }
+        } else {
+          const insertedVenue = await db
+            .insert(venues)
+            .values({
+              cityId: nextCityId,
+              name: requestedVenue,
+              address: resolvedVenueAddress,
+              capacity: 2500,
+            })
+            .returning({ id: venues.id });
+          nextVenueId = insertedVenue[0].id;
+        }
+      } else if (requestedVenueAddr && requestedVenueAddr !== resolvedVenueAddress) {
+        resolvedVenueAddress = requestedVenueAddr;
+        await db.update(venues).set({ address: requestedVenueAddr }).where(eq(venues.id, nextVenueId));
+      }
+
+      const updateFields: Record<string, any> = {
+        cityId: nextCityId,
+        venueId: nextVenueId,
+        updatedAt: new Date(),
+      };
+      if (typeof data.title === "string" && data.title.trim()) updateFields.title = data.title.trim();
+      if (typeof data.dateDisplay === "string" && data.dateDisplay.trim()) updateFields.dateDisplay = data.dateDisplay.trim();
+      else if (typeof data.date === "string" && data.date.trim()) updateFields.dateDisplay = data.date.trim();
+      if (data.startDate) updateFields.startDate = new Date(data.startDate);
+      if (data.endDate) updateFields.endDate = new Date(data.endDate);
+      if (typeof data.hoursDisplay === "string" && data.hoursDisplay.trim()) updateFields.hoursDisplay = data.hoursDisplay.trim();
+      if (typeof data.price === "string" && data.price.trim()) updateFields.priceDisplay = data.price.trim();
+      else if (typeof data.priceDisplay === "string" && data.priceDisplay.trim()) updateFields.priceDisplay = data.priceDisplay.trim();
+      if (typeof data.coverImageUrl === "string" && data.coverImageUrl.trim()) updateFields.coverImageUrl = data.coverImageUrl.trim();
+      else if (typeof data.image === "string" && data.image.trim()) updateFields.coverImageUrl = data.image.trim();
+      if (typeof data.status === "string" && data.status.trim()) updateFields.status = data.status.trim();
+      if (data.isPublished !== undefined) updateFields.isPublished = Boolean(data.isPublished);
+      if (data.isFeatured !== undefined) updateFields.isFeatured = Boolean(data.isFeatured);
+      if (typeof data.leadStory === "string") updateFields.leadStory = data.leadStory;
+      if (typeof data.description === "string") updateFields.description = data.description;
+      if (data.visitorsExpected !== undefined) updateFields.visitorsExpected = Number(data.visitorsExpected);
+      if (data.liveSessions !== undefined) updateFields.liveSessionsCount = Number(data.liveSessions);
+
+      const [updated] = await db
+        .update(events)
+        .set(updateFields)
+        .where(eq(events.id, id))
+        .returning();
+
+      await Promise.all([
+        redisClient.incr("cache:v:admin"),
+        redisClient.incr("cache:v:events"),
+      ]).catch(() => {});
+
+      logger.info({ eventId: id, title: updated.title }, "Admin updated summit event in database.");
+
+      return sendSuccess(
+        res,
+        {
+          ...updated,
+          city: resolvedCityName,
+          venue: resolvedVenueName,
+          venueAddress: resolvedVenueAddress,
+          date: updated.dateDisplay,
+          price: updated.priceDisplay,
+          image: updated.coverImageUrl,
+        },
+        "Summit event updated successfully.",
+      );
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Delete a Summit Event cleanly in a single atomic DB statement + instant cache invalidation
+   */
+  static async deleteEvent(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+      if (!isUuid) {
+        throw AppError.badRequest("Valid event UUID is required.");
+      }
+
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) {
+        throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+      }
+
+      // Single roundtrip PostgreSQL CTE removes child references safely & deletes the event cleanly
+      const result = await db.execute(sql`
+        WITH
+          detach_spk AS (UPDATE public.speaker_applications SET assigned_event_id = NULL WHERE assigned_event_id = ${id}::uuid),
+          del_ent AS (DELETE FROM public.entitlements WHERE event_id = ${id}::uuid),
+          del_scans AS (DELETE FROM public.ticket_scans WHERE event_id = ${id}::uuid),
+          del_tix AS (DELETE FROM public.tickets WHERE event_id = ${id}::uuid),
+          del_torders AS (DELETE FROM public.ticket_orders WHERE event_id = ${id}::uuid),
+          del_b2b AS (DELETE FROM public.b2b_meetings WHERE event_id = ${id}::uuid),
+          del_bres AS (DELETE FROM public.booth_reservations WHERE event_booth_id IN (SELECT id FROM public.event_booths WHERE event_id = ${id}::uuid))
+        DELETE FROM public.events WHERE id = ${id}::uuid RETURNING id, slug, title;
+      `);
+
+      const deletedRows = (result as any).rows || [];
+      if (deletedRows.length === 0) {
+        throw AppError.notFound("Summit event not found.");
+      }
+
+      await Promise.all([
+        redisClient.incr("cache:v:admin"),
+        redisClient.incr("cache:v:events"),
+      ]).catch(() => {});
+
+      logger.info({ eventId: id, title: deletedRows[0].title }, "Admin deleted summit event from database.");
+
+      return sendSuccess(res, { deleted: true, id, title: deletedRows[0].title }, "Summit event deleted.");
     } catch (err) {
       next(err);
     }

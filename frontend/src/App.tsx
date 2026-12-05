@@ -26,6 +26,7 @@ import {
   MapPin,
   Menu,
   Mic,
+  Pencil,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -2882,6 +2883,9 @@ function Dashboard({
   const [newEventDescription, setNewEventDescription] = useState("Join founders, growing brands, investors, buyers and curious visitors for HBS's flagship business exhibition.");
   const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
   const [thumbnailPreview, setThumbnailPreview] = useState<string>("");
+  const [thumbnailRemoved, setThumbnailRemoved] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<any | null>(null);
+  const [newEventStatus, setNewEventStatus] = useState<string>("Registration open");
   const [creatingEvent, setCreatingEvent] = useState(false);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
   const thumbnailInputRef = useRef<HTMLInputElement | null>(null);
@@ -2922,9 +2926,73 @@ function Dashboard({
     navigate("/signin");
   };
 
+  const handleRemoveThumbnail = () => {
+    setThumbnailFile(null);
+    setThumbnailPreview("");
+    setThumbnailRemoved(true);
+    if (thumbnailInputRef.current) {
+      thumbnailInputRef.current.value = "";
+    }
+  };
+
+  const toDateInput = (raw: any, fallback: string) => {
+    if (!raw) return fallback;
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return fallback;
+    return d.toISOString().slice(0, 10);
+  };
+
+  const openCreateEventModal = () => {
+    setEditingEvent(null);
+    setNewEventTitle("");
+    setNewEventCity("Cap-Haïtien");
+    setCustomCity("");
+    setNewEventStartDate("2026-04-18");
+    setNewEventEndDate("2026-04-19");
+    setNewEventTime("09:00 AM — 06:00 PM (EDT / Haiti Time UTC-4)");
+    setNewEventVenue("Convention Center");
+    setNewEventVenueAddress("Cap-Haïtien Downtown, Haiti");
+    setNewEventPrice("$25");
+    setNewEventStatus("Registration open");
+    setNewEventLead("Two days to discover what Haitian business can become.");
+    setNewEventDescription("Join founders, growing brands, investors, buyers and curious visitors for HBS's flagship business exhibition.");
+    setThumbnailFile(null);
+    setThumbnailPreview("");
+    setThumbnailRemoved(false);
+    if (thumbnailInputRef.current) thumbnailInputRef.current.value = "";
+    setShowCreateModal(true);
+  };
+
+  const openEditEventModal = (ev: any) => {
+    setEditingEvent(ev);
+    setNewEventTitle(ev.title || "");
+    const evCity = String(ev.city || "Cap-Haïtien").trim();
+    if (haitianCities.includes(evCity)) {
+      setNewEventCity(evCity);
+      setCustomCity("");
+    } else {
+      setNewEventCity("Other");
+      setCustomCity(evCity);
+    }
+    setNewEventStartDate(toDateInput(ev.startDate, "2026-04-18"));
+    setNewEventEndDate(toDateInput(ev.endDate, "2026-04-19"));
+    setNewEventTime(ev.hoursDisplay || "09:00 AM — 06:00 PM (EDT / Haiti Time UTC-4)");
+    setNewEventVenue(ev.venue || "Convention Center");
+    setNewEventVenueAddress(ev.venueAddress || `${evCity}, Haiti`);
+    setNewEventPrice(ev.price || ev.priceDisplay || "$25");
+    setNewEventStatus(ev.status || "Registration open");
+    setNewEventLead(ev.leadStory || "Two days to discover what Haitian business can become.");
+    setNewEventDescription(ev.description || "Join founders, growing brands, investors, buyers and curious visitors for HBS's flagship business exhibition.");
+    setThumbnailFile(null);
+    setThumbnailPreview(ev.coverImageUrl || ev.image || "");
+    setThumbnailRemoved(false);
+    if (thumbnailInputRef.current) thumbnailInputRef.current.value = "";
+    setShowCreateModal(true);
+  };
+
   const primaryAction = () => {
     if (role === "admin") {
-      setShowCreateModal(true);
+      openCreateEventModal();
       return;
     }
     navigate("/events");
@@ -2950,17 +3018,10 @@ function Dashboard({
     const reader = new FileReader();
     reader.onload = () => {
       setThumbnailPreview(reader.result as string);
+      setThumbnailRemoved(false);
     };
     reader.readAsDataURL(file);
     setThumbnailFile(file);
-  };
-
-  const handleRemoveThumbnail = () => {
-    setThumbnailFile(null);
-    setThumbnailPreview("");
-    if (thumbnailInputRef.current) {
-      thumbnailInputRef.current.value = "";
-    }
   };
 
   const handleCreateSummit = async (e: React.FormEvent) => {
@@ -2998,7 +3059,13 @@ function Dashboard({
         ? `${s.getDate()}–${eDate.getDate()} ${sMonth} ${eDate.getFullYear()}`
         : `${s.getDate()} ${sMonth} – ${eDate.getDate()} ${eMonth} ${eDate.getFullYear()}`;
 
-      await ApiService.createAdminEvent({
+      const finalCoverUrl = uploadedCoverUrl
+        ? uploadedCoverUrl
+        : thumbnailRemoved
+          ? "/images/event.webp"
+          : (thumbnailPreview || editingEvent?.coverImageUrl || "/images/event.webp");
+
+      const payload = {
         title: newEventTitle.trim(),
         city: finalCity,
         startDate: s.toISOString(),
@@ -3008,20 +3075,30 @@ function Dashboard({
         venue: newEventVenue,
         venueAddress: newEventVenueAddress,
         price: newEventPrice.startsWith("$") ? newEventPrice : `$${newEventPrice}`,
-        coverImageUrl: uploadedCoverUrl || thumbnailPreview || "/images/event.webp",
+        status: newEventStatus || "Registration open",
+        coverImageUrl: finalCoverUrl,
         leadStory: newEventLead,
         description: newEventDescription,
-      });
+      };
 
-      // Clear cache so new event shows up instantly
+      if (editingEvent?.id) {
+        const updated = await ApiService.updateAdminEvent(editingEvent.id, payload);
+        window.dispatchEvent(new CustomEvent("hbs:admin-events-mutated", { detail: { action: "update", event: updated } }));
+        notify(`Summit "${payload.title}" updated live in Supabase.`);
+      } else {
+        const created = await ApiService.createAdminEvent(payload);
+        window.dispatchEvent(new CustomEvent("hbs:admin-events-mutated", { detail: { action: "create", event: created } }));
+        notify(`Summit "${payload.title}" published live in Supabase database!`);
+      }
+
       dashboardDataCache.delete("admin:Events");
-      notify(`Summit "${newEventTitle}" published live in Supabase database!`);
       setShowCreateModal(false);
+      setEditingEvent(null);
       setNewEventTitle("");
       handleRemoveThumbnail();
       setActive("Events");
     } catch (err: any) {
-      notify(err.message || "Failed to create summit.", "error");
+      notify(err.message || "Failed to save summit.", "error");
     } finally {
       setCreatingEvent(false);
     }
@@ -3219,7 +3296,8 @@ function Dashboard({
               title={active}
               role={role === "custom" ? "visitor" : role}
               searchQuery={workspaceQuery}
-              onOpenCreateEvent={() => setShowCreateModal(true)}
+              onOpenCreateEvent={openCreateEventModal}
+              onOpenEditEvent={openEditEventModal}
             />
           ) : role === "custom" && customRoleName ? (
             <RoleWorkspacePanel roleName={customRoleName} notify={notify} />
@@ -3272,7 +3350,7 @@ function Dashboard({
                   Admin Operations
                 </span>
                 <h3 style={{ fontSize: 22, margin: "4px 0 0", color: "var(--midnight)" }}>
-                  Create & Publish Summit
+                  {editingEvent ? "Edit & Update Summit" : "Create & Publish Summit"}
                 </h3>
               </div>
               <button
@@ -3486,6 +3564,24 @@ function Dashboard({
                 </div>
               </div>
 
+              {/* Status (editable when updating an existing summit) */}
+              {editingEvent && (
+                <div>
+                  <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Summit Status</label>
+                  <select
+                    value={newEventStatus}
+                    onChange={(e) => setNewEventStatus(e.target.value)}
+                    style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                  >
+                    <option value="Registration open">Registration open</option>
+                    <option value="Early access">Early access</option>
+                    <option value="Coming soon">Coming soon</option>
+                    <option value="Completed">Completed</option>
+                    <option value="Draft">Draft</option>
+                  </select>
+                </div>
+              )}
+
               {/* Description */}
               <div>
                 <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Summit Description</label>
@@ -3504,7 +3600,13 @@ function Dashboard({
                 disabled={creatingEvent}
                 style={{ width: "100%", marginTop: 8, justifyContent: "center" }}
               >
-                {creatingEvent ? "Publishing to Supabase…" : "Publish Summit Live"}
+                {creatingEvent
+                  ? editingEvent
+                    ? "Saving Changes…"
+                    : "Publishing to Supabase…"
+                  : editingEvent
+                    ? "Save Summit Changes"
+                    : "Publish Summit Live"}
               </button>
             </form>
           </div>
@@ -3519,20 +3621,45 @@ function DashboardPlaceholder({
   role,
   searchQuery = "",
   onOpenCreateEvent,
+  onOpenEditEvent,
 }: {
   title: string;
   role: "visitor" | "exhibitor" | "admin";
   searchQuery?: string;
   onOpenCreateEvent?: () => void;
+  onOpenEditEvent?: (event: any) => void;
 }) {
   const cacheKey = `${role}:${title}`;
   const [rawItems, setItems] = useState<any[]>(() => dashboardDataCache.get(cacheKey) || []);
   const [loading, setLoading] = useState<boolean>(() => !dashboardDataCache.has(cacheKey));
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const items = searchQuery.trim()
     ? rawItems.filter((item) =>
         JSON.stringify(item).toLowerCase().includes(searchQuery.trim().toLowerCase()),
       )
     : rawItems;
+
+  useEffect(() => {
+    if (!(title === "Events" && role === "admin")) return;
+    const handler = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail;
+      if (!detail) return;
+      setItems((prev) => {
+        let next = prev;
+        if (detail.action === "create" && detail.event) {
+          next = [detail.event, ...prev.filter((x) => x.id !== detail.event.id)];
+        } else if (detail.action === "update" && detail.event) {
+          next = prev.map((x) => (x.id === detail.event.id ? { ...x, ...detail.event } : x));
+        } else if (detail.action === "delete" && detail.id) {
+          next = prev.filter((x) => x.id !== detail.id);
+        }
+        dashboardDataCache.set(cacheKey, next);
+        return next;
+      });
+    };
+    window.addEventListener("hbs:admin-events-mutated", handler);
+    return () => window.removeEventListener("hbs:admin-events-mutated", handler);
+  }, [title, role, cacheKey]);
 
   useEffect(() => {
     let isMounted = true;
@@ -3607,6 +3734,23 @@ function DashboardPlaceholder({
     if (loading && items.length === 0) {
       return <SkeletonTable columns={6} rows={4} />;
     }
+
+    const handleDeleteSummit = async (target: any) => {
+      const previous = rawItems;
+      const next = previous.filter((item) => item.id !== target.id);
+      setItems(next);
+      dashboardDataCache.set(cacheKey, next);
+      setConfirmDeleteId(null);
+      try {
+        await ApiService.deleteAdminEvent(target.id);
+        notify(`Summit "${target.title}" deleted from database.`);
+      } catch (err: any) {
+        setItems(previous);
+        dashboardDataCache.set(cacheKey, previous);
+        notify(err?.message || "Failed to delete summit event.", "error");
+      }
+    };
+
     return (
       <div style={{ background: "#fff", borderRadius: 14, padding: 22, border: "1px solid #eae5db" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
@@ -3622,7 +3766,7 @@ function DashboardPlaceholder({
         </div>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", minWidth: 620, borderCollapse: "collapse", textAlign: "left" }}>
+            <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid #f0ede6", fontSize: 12, color: "#666", textTransform: "uppercase" }}>
                   <th style={{ padding: "10px 12px" }}>Summit</th>
@@ -3630,7 +3774,7 @@ function DashboardPlaceholder({
                   <th style={{ padding: "10px 12px" }}>Dates & Hours</th>
                   <th style={{ padding: "10px 12px" }}>Price</th>
                   <th style={{ padding: "10px 12px" }}>Status</th>
-                  <th style={{ padding: "10px 12px" }}>Action</th>
+                  <th style={{ padding: "10px 12px" }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -3656,9 +3800,90 @@ function DashboardPlaceholder({
                       </span>
                     </td>
                     <td style={{ padding: 12 }}>
-                      <Link to={`/events/${e.slug}`} style={{ color: "var(--crimson)", fontWeight: 600, fontSize: 13 }}>
-                        View summit →
-                      </Link>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        {onOpenEditEvent && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenEditEvent(e)}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              background: "#f3f5f8",
+                              color: "var(--midnight)",
+                              border: "1px solid #d7dce3",
+                              padding: "5px 10px",
+                              borderRadius: 6,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Pencil size={13} /> Edit
+                          </button>
+                        )}
+                        {confirmDeleteId === e.id ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSummit(e)}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                background: "#c5221f",
+                                color: "#fff",
+                                border: "none",
+                                padding: "5px 10px",
+                                borderRadius: 6,
+                                fontSize: 12,
+                                fontWeight: 600,
+                                cursor: "pointer",
+                              }}
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              style={{
+                                background: "#fff",
+                                color: "#555",
+                                border: "1px solid #ddd",
+                                padding: "5px 8px",
+                                borderRadius: 6,
+                                fontSize: 12,
+                                cursor: "pointer",
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(e.id)}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              background: "#fce8e6",
+                              color: "#c5221f",
+                              border: "1px solid #fad2cf",
+                              padding: "5px 10px",
+                              borderRadius: 6,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Trash2 size={13} /> Delete
+                          </button>
+                        )}
+                        <Link to={`/events/${e.slug}`} style={{ color: "var(--crimson)", fontWeight: 600, fontSize: 12, whiteSpace: "nowrap" }}>
+                          View →
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))}

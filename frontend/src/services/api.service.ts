@@ -321,6 +321,19 @@ export const ApiService = {
     });
   },
 
+  async updateAdminEvent(id: string, data: any) {
+    return apiRequest(`/admin/events/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async deleteAdminEvent(id: string) {
+    return apiRequest(`/admin/events/${id}`, {
+      method: "DELETE",
+    });
+  },
+
   async getAdminExhibitors() {
     return apiRequest("/admin/exhibitors");
   },

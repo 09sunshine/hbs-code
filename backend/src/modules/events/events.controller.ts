@@ -55,7 +55,8 @@ export class EventsController {
    */
   static async listEvents(req: Request, res: Response, next: NextFunction) {
     try {
-      const cacheKey = `events:list:${JSON.stringify(req.query)}`;
+      const cacheVersion = (await redisClient.get("cache:v:events")) || "1";
+      const cacheKey = `events:list:v${cacheVersion}:${JSON.stringify(req.query)}`;
       const cached = await redisClient.get(cacheKey);
       if (cached) {
         return sendSuccess(res, JSON.parse(cached));
@@ -152,6 +153,13 @@ export class EventsController {
   static async getEventBySlug(req: Request, res: Response, next: NextFunction) {
     try {
       const slug = String(req.params.slug);
+      const cacheVersion = (await redisClient.get("cache:v:events")) || "1";
+      const slugCacheKey = `events:slug:v${cacheVersion}:${slug}`;
+      const cachedSlug = await redisClient.get(slugCacheKey);
+      if (cachedSlug) {
+        return sendSuccess(res, JSON.parse(cachedSlug));
+      }
+
       const isConnected = await checkDatabaseConnection();
 
       if (isConnected) {
@@ -163,6 +171,7 @@ export class EventsController {
             city: cities.name,
             department: cities.department,
             date: events.dateDisplay,
+            hoursDisplay: events.hoursDisplay,
             venue: venues.name,
             venueAddress: venues.address,
             price: events.priceDisplay,
@@ -190,10 +199,16 @@ export class EventsController {
           { time: "12:00", title: "Exhibition Floor & Networking", location: "Pavilion", dayNumber: 1 },
         ];
 
-        return sendSuccess(res, {
+        const payload = {
           ...rows[0],
           schedules,
-        });
+        };
+        await redisClient.set(slugCacheKey, JSON.stringify(payload), "EX", 30);
+        return sendSuccess(res, payload);
+      }
+
+      if (env.NODE_ENV === "production") {
+        throw AppError.notFound(`Summit event '${slug}' not found.`);
       }
 
       const match = initialEventsData.find((e) => e.slug === slug);

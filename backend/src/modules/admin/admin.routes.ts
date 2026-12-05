@@ -15,6 +15,8 @@ adminRouter.get("/analytics/revenue", AdminController.getRevenueChart);
 // Management resource endpoints
 adminRouter.get("/events", AdminController.listEvents);
 adminRouter.post("/events", AdminController.createEvent);
+adminRouter.put("/events/:id", AdminController.updateEvent);
+adminRouter.delete("/events/:id", AdminController.deleteEvent);
 
 adminRouter.get("/exhibitors", AdminController.listExhibitors);
 adminRouter.put("/exhibitors/:id/approve", AdminController.approveExhibitor);
