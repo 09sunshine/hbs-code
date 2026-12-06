@@ -10,7 +10,7 @@ import {
   notifications,
   auditLogs,
 } from "../database/schema/index.js";
-import { eq, and, desc, inArray } from "drizzle-orm";
+import { eq, and, desc, inArray, sql } from "drizzle-orm";
 import { AppError } from "../errors/app-error.js";
 import {
   SINGLE_ADMIN_EMAIL,
@@ -571,6 +571,28 @@ export class RolesService {
     }
 
     await Promise.all([
+      db
+        .update(roleProfiles)
+        .set({ verificationStatus: "revoked", isPublic: false, updatedAt: new Date() })
+        .where(and(eq(roleProfiles.userId, params.targetUserId), eq(roleProfiles.roleName, upperRole))),
+      db
+        .update(roleApplications)
+        .set({
+          status: "rejected",
+          reviewNotes: params.reason || "Revoked by Administrator",
+          reviewedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(roleApplications.userId, params.targetUserId),
+            eq(roleApplications.requestedRole, upperRole),
+            eq(roleApplications.status, "approved"),
+          ),
+        ),
+    ]);
+
+    await Promise.all([
       RolesService.invalidateUserAuthCache(params.targetUserId),
       RolesService.recordAudit({
         actorUserId: params.adminUser.id,
@@ -587,5 +609,219 @@ export class RolesService {
         "alert",
       ),
     ]);
+  }
+
+  /**
+   * Resolve a user ID from either explicit userId or matching email in public.users.
+   */
+  static async findUserIdByUserOrEmail(userId?: string | null, email?: string | null): Promise<string | null> {
+    const isConnected = await checkDatabaseConnection();
+    if (!isConnected) return userId || null;
+
+    if (userId) {
+      const rows = await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1);
+      if (rows.length > 0) return rows[0].id;
+    }
+
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    if (cleanEmail) {
+      const rows = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(sql`LOWER(${users.email}) = ${cleanEmail}`)
+        .limit(1);
+      if (rows.length > 0) return rows[0].id;
+    }
+
+    return null;
+  }
+
+  /**
+   * Automatically synchronizes domain application/profile mutations (Exhibitor, Speaker, Partner, Sponsor, Volunteer, Project)
+   * back into the linked user's roles, role_applications, role_profiles, active role, auth cache, and notifications.
+   */
+  static async syncDomainLifecycleToUserAccount(params: {
+    userId?: string | null;
+    email?: string | null;
+    name?: string | null;
+    roleName: string;
+    lifecycle: "approve" | "reject" | "delete" | "update";
+    organization?: string | null;
+    city?: string | null;
+    profileData?: Record<string, any>;
+    actorUserId?: string | null;
+    reviewNotes?: string | null;
+    ipAddress?: string | null;
+  }) {
+    const isConnected = await checkDatabaseConnection();
+    if (!isConnected) return null;
+
+    const targetUserId = await RolesService.findUserIdByUserOrEmail(params.userId, params.email);
+    if (!targetUserId) return null;
+
+    const upperRole = params.roleName.toUpperCase();
+    if (upperRole === "ADMIN" || upperRole === "SUPER_ADMIN") return targetUserId;
+
+    const roleMeta = ROLE_CATALOG[upperRole];
+    const roleLabel = roleMeta?.label || upperRole;
+
+    if (params.lifecycle === "approve") {
+      await RolesService.ensureUserRoleRecord(targetUserId, upperRole, params.actorUserId || undefined);
+      await db
+        .insert(roleProfiles)
+        .values({
+          userId: targetUserId,
+          roleName: upperRole,
+          profileData: {
+            organization: params.organization || undefined,
+            city: params.city || undefined,
+            ...(params.profileData || {}),
+          },
+          isPublic: ["SPEAKER", "EXHIBITOR", "PARTNER", "SPONSOR", "INVESTOR"].includes(upperRole),
+          verificationStatus: "active",
+        })
+        .onConflictDoUpdate({
+          target: [roleProfiles.userId, roleProfiles.roleName],
+          set: {
+            profileData: {
+              organization: params.organization || undefined,
+              city: params.city || undefined,
+              ...(params.profileData || {}),
+            },
+            verificationStatus: "active",
+            updatedAt: new Date(),
+          },
+        });
+
+      const existingApps = await db
+        .select({ id: roleApplications.id })
+        .from(roleApplications)
+        .where(and(eq(roleApplications.userId, targetUserId), eq(roleApplications.requestedRole, upperRole)))
+        .limit(1);
+
+      if (existingApps.length > 0) {
+        await db
+          .update(roleApplications)
+          .set({
+            status: "approved",
+            organization: params.organization ?? undefined,
+            city: params.city ?? undefined,
+            reviewerId: params.actorUserId || null,
+            reviewNotes: params.reviewNotes ?? undefined,
+            reviewedAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(eq(roleApplications.id, existingApps[0].id));
+      } else {
+        const [uRow] = await db
+          .select({ name: users.name, email: users.email })
+          .from(users)
+          .where(eq(users.id, targetUserId))
+          .limit(1);
+        await db.insert(roleApplications).values({
+          userId: targetUserId,
+          requestedRole: upperRole,
+          status: "approved",
+          applicantName: params.name || uRow?.name || "HBS Member",
+          applicantEmail: (params.email || uRow?.email || "").toLowerCase(),
+          organization: params.organization || null,
+          city: params.city || null,
+          applicationData: params.profileData || {},
+          reviewerId: params.actorUserId || null,
+          reviewNotes: params.reviewNotes || null,
+          reviewedAt: new Date(),
+        });
+      }
+    } else if (params.lifecycle === "reject" || params.lifecycle === "delete") {
+      if (upperRole !== "VISITOR") {
+        const roleRows = await db.select({ id: roles.id }).from(roles).where(eq(roles.name, upperRole)).limit(1);
+        if (roleRows.length > 0) {
+          await db
+            .delete(userRoles)
+            .where(and(eq(userRoles.userId, targetUserId), eq(userRoles.roleId, roleRows[0].id)));
+        }
+
+        const uRows = await db.select({ role: users.role }).from(users).where(eq(users.id, targetUserId)).limit(1);
+        if (uRows[0]?.role?.toUpperCase() === upperRole) {
+          await db.update(users).set({ role: "VISITOR", updatedAt: new Date() }).where(eq(users.id, targetUserId));
+        }
+      }
+
+      if (params.lifecycle === "delete") {
+        await Promise.all([
+          db.delete(roleProfiles).where(and(eq(roleProfiles.userId, targetUserId), eq(roleProfiles.roleName, upperRole))),
+          db
+            .delete(roleApplications)
+            .where(and(eq(roleApplications.userId, targetUserId), eq(roleApplications.requestedRole, upperRole))),
+        ]);
+      } else {
+        await Promise.all([
+          db
+            .update(roleProfiles)
+            .set({ verificationStatus: "rejected", isPublic: false, updatedAt: new Date() })
+            .where(and(eq(roleProfiles.userId, targetUserId), eq(roleProfiles.roleName, upperRole))),
+          db
+            .update(roleApplications)
+            .set({
+              status: "rejected",
+              reviewerId: params.actorUserId || null,
+              reviewNotes: params.reviewNotes ?? undefined,
+              reviewedAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .where(and(eq(roleApplications.userId, targetUserId), eq(roleApplications.requestedRole, upperRole))),
+        ]);
+      }
+    } else if (params.lifecycle === "update") {
+      await Promise.all([
+        db
+          .update(roleApplications)
+          .set({
+            organization: params.organization ?? undefined,
+            city: params.city ?? undefined,
+            applicationData: params.profileData ?? undefined,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(roleApplications.userId, targetUserId), eq(roleApplications.requestedRole, upperRole))),
+        db
+          .update(roleProfiles)
+          .set({
+            profileData: {
+              organization: params.organization || undefined,
+              city: params.city || undefined,
+              ...(params.profileData || {}),
+            },
+            updatedAt: new Date(),
+          })
+          .where(and(eq(roleProfiles.userId, targetUserId), eq(roleProfiles.roleName, upperRole))),
+      ]);
+    }
+
+    await Promise.all([
+      RolesService.invalidateUserAuthCache(targetUserId),
+      RolesService.recordAudit({
+        actorUserId: params.actorUserId || null,
+        targetUserId,
+        roleName: upperRole,
+        action: `DOMAIN_${params.lifecycle.toUpperCase()}_SYNC`,
+        details: { organization: params.organization || null, city: params.city || null },
+        ipAddress: params.ipAddress || null,
+      }),
+      RolesService.notifyUser(
+        targetUserId,
+        `${roleLabel} Account Synced`,
+        params.lifecycle === "approve"
+          ? `Your ${roleLabel} status is approved and active on your HBS account.`
+          : params.lifecycle === "reject"
+            ? `Your ${roleLabel} status was updated to not approved by an administrator.`
+            : params.lifecycle === "delete"
+              ? `Your ${roleLabel} record was removed by an administrator.`
+              : `Your ${roleLabel} details were updated by an administrator.`,
+        params.lifecycle === "approve" || params.lifecycle === "update" ? "info" : "alert",
+        "/dashboard/visitor",
+      ),
+    ]);
+
+    return targetUserId;
   }
 }

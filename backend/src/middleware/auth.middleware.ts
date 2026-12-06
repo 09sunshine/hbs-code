@@ -6,6 +6,7 @@ import { checkDatabaseConnection } from "../config/database.js";
 import { memoryUserStore } from "../modules/auth/auth.controller.js";
 import { RolesService } from "../services/roles.service.js";
 import { isSingleAdminEmail } from "../config/roles.js";
+import { redisClient } from "../config/redis.js";
 
 export interface AuthenticatedUser {
   id: string;
@@ -66,6 +67,11 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       throw AppError.unauthorized("Invalid authentication payload.");
     }
 
+    const deletedFlag = await redisClient.get(`auth:deleted:${decoded.id}`).catch(() => null);
+    if (deletedFlag) {
+      throw AppError.unauthorized("Account has been removed or session revoked. Please sign in again.");
+    }
+
     // Lookup user & multi-role assignments via short-TTL cache or database
     const isDbConnected = await checkDatabaseConnection();
     if (isDbConnected) {
@@ -76,6 +82,9 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
         }
         req.user = resolved;
         return next();
+      }
+      if (env.NODE_ENV === "production") {
+        throw AppError.unauthorized("Account not found or session expired. Please sign in again.");
       }
     }
 

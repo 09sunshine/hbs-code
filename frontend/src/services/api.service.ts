@@ -346,6 +346,23 @@ export const ApiService = {
     return apiRequest(`/admin/exhibitors/${id}/reject`, { method: "PUT" });
   },
 
+  async updateAdminExhibitor(id: string, data: any) {
+    const res = await apiRequest(`/admin/exhibitors/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async deleteAdminExhibitor(id: string) {
+    const res = await apiRequest(`/admin/exhibitors/${id}`, {
+      method: "DELETE",
+    });
+    invalidateApiCache();
+    return res;
+  },
+
   async getAdminEvents() {
     return apiRequest("/admin/events");
   },
@@ -495,6 +512,23 @@ export const ApiService = {
     });
   },
 
+  async editAdminSpeaker(id: string, data: any) {
+    const res = await apiRequest(`/admin/speakers/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async deleteAdminSpeaker(id: string) {
+    const res = await apiRequest(`/admin/speakers/${id}`, {
+      method: "DELETE",
+    });
+    invalidateApiCache();
+    return res;
+  },
+
   async getAdminPartners() {
     return apiRequest("/admin/partners");
   },
@@ -504,6 +538,23 @@ export const ApiService = {
       method: "PUT",
       body: JSON.stringify(data),
     });
+  },
+
+  async editAdminPartner(id: string, data: any) {
+    const res = await apiRequest(`/admin/partners/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async deleteAdminPartner(id: string) {
+    const res = await apiRequest(`/admin/partners/${id}`, {
+      method: "DELETE",
+    });
+    invalidateApiCache();
+    return res;
   },
 
   async getAdminSponsors() {
@@ -517,6 +568,23 @@ export const ApiService = {
     });
   },
 
+  async editAdminSponsor(id: string, data: any) {
+    const res = await apiRequest(`/admin/sponsors/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async deleteAdminSponsor(id: string) {
+    const res = await apiRequest(`/admin/sponsors/${id}`, {
+      method: "DELETE",
+    });
+    invalidateApiCache();
+    return res;
+  },
+
   async getAdminVolunteers() {
     return apiRequest("/admin/volunteers");
   },
@@ -528,6 +596,23 @@ export const ApiService = {
     });
   },
 
+  async editAdminVolunteer(id: string, data: any) {
+    const res = await apiRequest(`/admin/volunteers/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async deleteAdminVolunteer(id: string) {
+    const res = await apiRequest(`/admin/volunteers/${id}`, {
+      method: "DELETE",
+    });
+    invalidateApiCache();
+    return res;
+  },
+
   async getAdminProjects() {
     return apiRequest("/admin/projects");
   },
@@ -537,6 +622,23 @@ export const ApiService = {
       method: "PUT",
       body: JSON.stringify(data),
     });
+  },
+
+  async editAdminProject(id: string, data: any) {
+    const res = await apiRequest(`/admin/projects/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async deleteAdminProject(id: string) {
+    const res = await apiRequest(`/admin/projects/${id}`, {
+      method: "DELETE",
+    });
+    invalidateApiCache();
+    return res;
   },
 
   async getAdminAuditLogs() {
@@ -558,8 +660,42 @@ export const ApiService = {
     return res;
   },
 
+  async updateAdminRoleApplication(id: string, data: any) {
+    const res = await apiRequest(`/admin/role-applications/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async deleteAdminRoleApplication(id: string) {
+    const res = await apiRequest(`/admin/role-applications/${id}`, {
+      method: "DELETE",
+    });
+    invalidateApiCache();
+    return res;
+  },
+
   async getAdminUsers() {
     return apiRequest("/admin/users");
+  },
+
+  async updateAdminUser(userId: string, data: any) {
+    const res = await apiRequest(`/admin/users/${encodeURIComponent(userId)}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async deleteAdminUser(userId: string) {
+    const res = await apiRequest(`/admin/users/${encodeURIComponent(userId)}`, {
+      method: "DELETE",
+    });
+    invalidateApiCache();
+    return res;
   },
 
   async grantAdminUserRole(userId: string, role: string, reason?: string) {

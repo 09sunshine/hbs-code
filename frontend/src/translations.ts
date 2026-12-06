@@ -3167,4 +3167,171 @@ export const copy: Record<string, { fr: string; ht: string }> = {
     ht: "(Rekòmande pou NatCash USSD)",
   },
   "All Cities (": { fr: "Toutes les villes (", ht: "Tout vil yo (" },
+
+  // Admin CRUD Modals, Confirmations & Cross-Account Sync
+  "Confirmation Required": { fr: "Confirmation requise", ht: "Konfimasyon obligatwa" },
+  "Confirm Approve": { fr: "Confirmer l'approbation", ht: "Konfime apwobasyon" },
+  "Confirm Reject": { fr: "Confirmer le rejet", ht: "Konfime rejè" },
+  "Confirm Update": { fr: "Confirmer la mise à jour", ht: "Konfime mizajou" },
+  "Confirm & Save": { fr: "Confirmer et enregistrer", ht: "Konfime epi sove" },
+  "Delete Permanently": { fr: "Supprimer définitivement", ht: "Efase nèt" },
+  "Delete Account": { fr: "Supprimer le compte", ht: "Efase kont lan" },
+  "Confirm Revoke": { fr: "Confirmer le retrait", ht: "Konfime retrè" },
+  "Confirm Suspend": { fr: "Confirmer la suspension", ht: "Konfime sispansyon" },
+  "Confirm Activate": { fr: "Confirmer l'activation", ht: "Konfime aktivasyon" },
+  "Confirm Grant": { fr: "Confirmer l'attribution", ht: "Konfime atribisyon" },
+  "Confirm Evaluation": { fr: "Confirmer l'évaluation", ht: "Konfime evalyasyon" },
+  "Edit Role Application": { fr: "Modifier la demande de rôle", ht: "Modifye demann wòl la" },
+  "Edit User & Assigned Roles": {
+    fr: "Modifier l'utilisateur et ses rôles",
+    ht: "Modifye itilizatè ak wòl li yo",
+  },
+  "Primary Active Role": { fr: "Rôle principal actif", ht: "Wòl prensipal aktif" },
+  "Edit Participant Account": {
+    fr: "Modifier le compte participant",
+    ht: "Modifye kont patisipan an",
+  },
+  "Edit Exhibitor Profile": { fr: "Modifier le profil exposant", ht: "Modifye pwofil ekspozan an" },
+  "Edit Speaker Application": {
+    fr: "Modifier la candidature conférencier",
+    ht: "Modifye aplikasyon oratè a",
+  },
+  "Edit Partner Proposal": {
+    fr: "Modifier la proposition partenaire",
+    ht: "Modifye pwopozisyon patnè a",
+  },
+  "Edit Sponsor Application": {
+    fr: "Modifier la demande de commandite",
+    ht: "Modifye demann sponnsò a",
+  },
+  "Edit Volunteer Application": {
+    fr: "Modifier la candidature bénévole",
+    ht: "Modifye aplikasyon volontè a",
+  },
+  "Edit Project Submission": { fr: "Modifier le projet soumis", ht: "Modifye pwojè a" },
+  "Confirm Participant Account Update": {
+    fr: "Confirmer la mise à jour du participant",
+    ht: "Konfime mizajou kont patisipan an",
+  },
+  "Confirm Exhibitor Profile Update": {
+    fr: "Confirmer la mise à jour de l'exposant",
+    ht: "Konfime mizajou pwofil ekspozan an",
+  },
+  "Confirm Speaker Application Update": {
+    fr: "Confirmer la mise à jour du conférencier",
+    ht: "Konfime mizajou oratè a",
+  },
+  "Confirm Partner Proposal Update": {
+    fr: "Confirmer la mise à jour du partenaire",
+    ht: "Konfime mizajou patnè a",
+  },
+  "Confirm Sponsor Application Update": {
+    fr: "Confirmer la mise à jour du commanditaire",
+    ht: "Konfime mizajou sponnsò a",
+  },
+  "Confirm Volunteer Application Update": {
+    fr: "Confirmer la mise à jour du bénévole",
+    ht: "Konfime mizajou volontè a",
+  },
+  "Confirm Project Submission Update": {
+    fr: "Confirmer la mise à jour du projet",
+    ht: "Konfime mizajou pwojè a",
+  },
+  "Save these changes permanently and synchronize the linked HBS user account?": {
+    fr: "Enregistrer ces modifications de façon permanente et synchroniser le compte utilisateur HBS lié ?",
+    ht: "Sove chanjman sa yo nèt nan baz done a epi senkronize kont itilizatè HBS ki lye a?",
+  },
+  "All changes are written to Supabase immediately, and user roles/profiles across Visitor, Exhibitor, Investor, and Admin dashboards stay in sync.":
+    {
+      fr: "Toutes les modifications sont enregistrées immédiatement sur Supabase et synchronisées entre les tableaux de bord.",
+      ht: "Tout chanjman anrejistre touswit nan Supabase epi tout tablo bò yo rete senkronize.",
+    },
+  "Participant account updated and synced.": {
+    fr: "Compte participant mis à jour et synchronisé.",
+    ht: "Kont patisipan an mete ajou epi senkronize.",
+  },
+  "Participant account deleted permanently.": {
+    fr: "Compte participant supprimé définitivement.",
+    ht: "Kont patisipan an efase nèt.",
+  },
+  "Role application updated and account synced.": {
+    fr: "Demande de rôle mise à jour et compte synchronisé.",
+    ht: "Demann wòl la mete ajou epi kont lan senkronize.",
+  },
+  "Role application deleted and account synced.": {
+    fr: "Demande de rôle supprimée et compte synchronisé.",
+    ht: "Demann wòl la efase epi kont lan senkronize.",
+  },
+  "Exhibitor deleted and owner account synced.": {
+    fr: "Exposant supprimé et compte propriétaire synchronisé.",
+    ht: "Ekspozan an efase epi kont pwopriyetè a senkronize.",
+  },
+  "Speaker application deleted and account synced.": {
+    fr: "Candidature de conférencier supprimée et compte synchronisé.",
+    ht: "Aplikasyon oratè a efase epi kont lan senkronize.",
+  },
+  "Partner proposal deleted and account synced.": {
+    fr: "Proposition de partenariat supprimée et compte synchronisé.",
+    ht: "Pwopozisyon patnè a efase epi kont lan senkronize.",
+  },
+  "Sponsor application deleted and account synced.": {
+    fr: "Demande de commandite supprimée et compte synchronisé.",
+    ht: "Demann sponnsò a efase epi kont lan senkronize.",
+  },
+  "Volunteer application deleted and account synced.": {
+    fr: "Candidature de bénévole supprimée et compte synchronisé.",
+    ht: "Aplikasyon volontè a efase epi kont lan senkronize.",
+  },
+  "Project submission deleted and account synced.": {
+    fr: "Soumission de projet supprimée et compte synchronisé.",
+    ht: "Pwojè a efase epi kont lan senkronize.",
+  },
+  "Your Exhibitor workspace access was updated by an administrator.": {
+    fr: "Votre accès à l'espace Exposant a été mis à jour par un administrateur.",
+    ht: "Administratè a mete aksè espas Ekspozan ou ajou.",
+  },
+  "Your role workspace access was updated by an administrator.": {
+    fr: "Votre accès à cet espace de rôle a été mis à jour par un administrateur.",
+    ht: "Administratè a mete aksè wòl ou ajou.",
+  },
+  "Verification Status": { fr: "Statut de vérification", ht: "Estati verifikasyon" },
+  "Short Pitch": { fr: "Accroche courte", ht: "Ti prezantasyon" },
+  Website: { fr: "Site web", ht: "Sit entènèt" },
+  "Admin Notes": { fr: "Notes admin", ht: "Nòt administratè" },
+  "Evaluator Notes": { fr: "Notes de l'évaluateur", ht: "Nòt evalyatè" },
+  "Assigned Role": { fr: "Rôle attribué", ht: "Wòl ki bay" },
+  "Assigned City": { fr: "Ville assignée", ht: "Vil ki bay" },
+  "Attendance Status": { fr: "Statut de présence", ht: "Estati prezans" },
+  "Pending Payment": { fr: "Paiement en attente", ht: "Peman anatant" },
+  Paid: { fr: "Payé", ht: "Peye" },
+  Submitted: { fr: "Soumis", ht: "Soumèt" },
+  Shortlisted: { fr: "Présélectionné", ht: "Sou lis" },
+  Scored: { fr: "Évalué", ht: "Gen nòt" },
+  Withdrawn: { fr: "Retiré", ht: "Retire" },
+  Suspended: { fr: "Suspendu", ht: "Sispann" },
+  Registered: { fr: "Inscrit", ht: "Anrejistre" },
+  "Checked In": { fr: "Enregistré sur place", ht: "Tcheke antre" },
+  "No Show": { fr: "Absent", ht: "Pa prezante" },
+  "Chamber of Commerce": { fr: "Chambre de commerce", ht: "Chanm Komès" },
+  "Project Name": { fr: "Nom du projet", ht: "Non pwojè a" },
+  "Delete Role Application Permanently?": {
+    fr: "Supprimer définitivement la demande de rôle ?",
+    ht: "Efase demann wòl sa a nèt?",
+  },
+  "Confirm Role Application Changes": {
+    fr: "Confirmer les modifications de la demande",
+    ht: "Konfime chanjman demann wòl la",
+  },
+  "Confirm Account & Role Sync Changes": {
+    fr: "Confirmer la synchronisation du compte et des rôles",
+    ht: "Konfime senkronizasyon kont ak wòl yo",
+  },
+  "Delete User Account Permanently?": {
+    fr: "Supprimer définitivement le compte utilisateur ?",
+    ht: "Efase kont itilizatè sa a nèt?",
+  },
+  "Confirm Role Grant": {
+    fr: "Confirmer l'attribution du rôle",
+    ht: "Konfime atribisyon wòl la",
+  },
 };

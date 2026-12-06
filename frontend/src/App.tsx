@@ -67,10 +67,12 @@ import {
   RoleApplicationsHub,
   RoleWorkspacePanel,
   AdminRoleGovernancePanel,
+  ConfirmActionModal,
   SkeletonMetricGrid,
   getRoleDashboardPath,
   formatRoleLabel,
 } from "./components/RolePortalViews";
+import { AdminEntityEditor, type AdminEntityType } from "./components/AdminCrudModals";
 import {
   hasPaymReturnQuery,
   parsePaymReturnParams,
@@ -2895,18 +2897,34 @@ function Dashboard({
   const thumbnailInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    ApiService.getCurrentUser()
-      .then((res: any) => {
-        if (res?.user) {
-          setCurrentUser(res.user);
-          localStorage.setItem("hbs-user", JSON.stringify(res.user));
-        }
-      })
-      .catch(() => {
-        if (!localStorage.getItem("hbs-token")) {
-          navigate("/signin");
-        }
-      });
+    const syncCurrentUser = () => {
+      ApiService.getCurrentUser(true)
+        .then((res: any) => {
+          if (res?.user) {
+            setCurrentUser(res.user);
+            localStorage.setItem("hbs-user", JSON.stringify(res.user));
+            const heldRoles: string[] = Array.isArray(res.user.roles) ? res.user.roles.map((r: string) => r.toUpperCase()) : [String(res.user.role || "VISITOR").toUpperCase()];
+            if (role === "exhibitor" && !heldRoles.includes("EXHIBITOR")) {
+              notify("Your Exhibitor workspace access was updated by an administrator.", "error");
+              navigate(getRoleDashboardPath(res.user.role), { replace: true });
+            } else if (role === "custom" && customRoleName && !heldRoles.includes(customRoleName.toUpperCase())) {
+              notify("Your role workspace access was updated by an administrator.", "error");
+              navigate(getRoleDashboardPath(res.user.role), { replace: true });
+            }
+          }
+        })
+        .catch((err: any) => {
+          if (err?.status === 401 || err?.status === 403 || !localStorage.getItem("hbs-token")) {
+            localStorage.removeItem("hbs-token");
+            localStorage.removeItem("hbs-user");
+            sessionStorage.clear();
+            if (err?.message) notify(err.message, "error");
+            navigate("/signin", { replace: true });
+          }
+        });
+    };
+
+    syncCurrentUser();
 
     ApiService.getNotifications()
       .then((notifs: any) => {
@@ -2915,7 +2933,14 @@ function Dashboard({
         }
       })
       .catch(() => {});
-  }, [navigate]);
+
+    window.addEventListener("focus", syncCurrentUser);
+    window.addEventListener("hbs:admin-data-mutated", syncCurrentUser);
+    return () => {
+      window.removeEventListener("focus", syncCurrentUser);
+      window.removeEventListener("hbs:admin-data-mutated", syncCurrentUser);
+    };
+  }, [navigate, role, customRoleName]);
 
   const name = currentUser?.name || (role === "admin" ? "Platform Administrator" : "Member");
 
@@ -3299,6 +3324,7 @@ function Dashboard({
             <DashboardPlaceholder
               title={active}
               role={role === "custom" ? "visitor" : role}
+              currentUser={currentUser}
               searchQuery={workspaceQuery}
               onOpenCreateEvent={openCreateEventModal}
               onOpenEditEvent={openEditEventModal}
@@ -3623,12 +3649,14 @@ function Dashboard({
 function DashboardPlaceholder({
   title,
   role,
+  currentUser,
   searchQuery = "",
   onOpenCreateEvent,
   onOpenEditEvent,
 }: {
   title: string;
   role: "visitor" | "exhibitor" | "admin";
+  currentUser?: any;
   searchQuery?: string;
   onOpenCreateEvent?: () => void;
   onOpenEditEvent?: (event: any) => void;
@@ -3638,11 +3666,60 @@ function DashboardPlaceholder({
   const [rawItems, setItems] = useState<any[]>(() => dashboardDataCache.get(cacheKey) || []);
   const [loading, setLoading] = useState<boolean>(() => !dashboardDataCache.has(cacheKey));
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [editingEntity, setEditingEntity] = useState<{ type: AdminEntityType; record: any } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    detail?: string;
+    danger?: boolean;
+    confirmLabel?: string;
+    run: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const items = searchQuery.trim()
     ? rawItems.filter((item) =>
         JSON.stringify(item).toLowerCase().includes(searchQuery.trim().toLowerCase()),
       )
     : rawItems;
+
+  const executeConfirmAction = async () => {
+    if (!confirmAction) return;
+    setConfirmBusy(true);
+    try {
+      await confirmAction.run();
+      setConfirmAction(null);
+      window.dispatchEvent(new CustomEvent("hbs:admin-data-mutated"));
+    } finally {
+      setConfirmBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const onExternalMutation = () => {
+      dashboardDataCache.delete(cacheKey);
+      if (role === "admin") {
+        // Reload current list live
+        let loader: Promise<any> | null = null;
+        if (title === "Exhibitors") loader = ApiService.getAdminExhibitors();
+        else if (title === "Visitors") loader = ApiService.getAdminVisitors();
+        else if (title === "Speakers") loader = ApiService.getAdminSpeakers();
+        else if (title === "Partners") loader = ApiService.getAdminPartners();
+        else if (title === "Sponsors") loader = ApiService.getAdminSponsors();
+        else if (title === "Volunteers") loader = ApiService.getAdminVolunteers();
+        else if (title === "Projects") loader = ApiService.getAdminProjects();
+        if (loader) {
+          loader.then((res: any) => {
+            if (Array.isArray(res)) {
+              dashboardDataCache.set(cacheKey, res);
+              setItems(res);
+            }
+          }).catch(() => {});
+        }
+      }
+    };
+    window.addEventListener("hbs:admin-data-mutated", onExternalMutation);
+    return () => window.removeEventListener("hbs:admin-data-mutated", onExternalMutation);
+  }, [title, role, cacheKey]);
 
   useEffect(() => {
     if (!(title === "Events" && role === "admin")) return;
@@ -3734,8 +3811,9 @@ function DashboardPlaceholder({
     };
   }, [title, role, cacheKey]);
 
-  // Admin Events Table
-  if (title === "Events" && role === "admin") {
+  const renderSectionContent = () => {
+    // Admin Events Table
+    if (title === "Events" && role === "admin") {
     if (loading && items.length === 0) {
       return <SkeletonTable columns={6} rows={4} />;
     }
@@ -3912,24 +3990,60 @@ function DashboardPlaceholder({
       return <SkeletonTable columns={5} rows={4} />;
     }
 
-    const handleApprove = async (id: string) => {
-      try {
-        await ApiService.approveExhibitor(id);
-        setItems((prev) => prev.map((x) => (x.id === id ? { ...x, status: "verified" } : x)));
-        notify("Exhibitor application verified and approved.");
-      } catch (err: any) {
-        notify(err.message || "Approval failed.", "error");
-      }
+    const handleApprove = (ex: any) => {
+      setConfirmAction({
+        title: "Verify & Approve Exhibitor?",
+        message: `Approve "${ex.name}" and enable their Exhibitor workspace?`,
+        detail: "Updates Supabase permanently and synchronizes the EXHIBITOR role and verification status onto the owner's user account.",
+        confirmLabel: "Confirm Approve",
+        run: async () => {
+          try {
+            await ApiService.approveExhibitor(ex.id);
+            setItems((prev) => prev.map((x) => (x.id === ex.id ? { ...x, status: "verified" } : x)));
+            notify("Exhibitor application verified and approved.");
+          } catch (err: any) {
+            notify(err.message || "Approval failed.", "error");
+          }
+        },
+      });
     };
 
-    const handleReject = async (id: string) => {
-      try {
-        await ApiService.rejectExhibitor(id);
-        setItems((prev) => prev.map((x) => (x.id === id ? { ...x, status: "rejected" } : x)));
-        notify("Exhibitor application rejected.", "error");
-      } catch (err: any) {
-        notify(err.message || "Action failed.", "error");
-      }
+    const handleReject = (ex: any) => {
+      setConfirmAction({
+        title: "Reject Exhibitor Application?",
+        message: `Reject "${ex.name}"?`,
+        detail: "Updates Supabase permanently and revokes verified exhibitor status & EXHIBITOR role on the owner's user account.",
+        danger: true,
+        confirmLabel: "Confirm Reject",
+        run: async () => {
+          try {
+            await ApiService.rejectExhibitor(ex.id);
+            setItems((prev) => prev.map((x) => (x.id === ex.id ? { ...x, status: "rejected" } : x)));
+            notify("Exhibitor application rejected.", "error");
+          } catch (err: any) {
+            notify(err.message || "Action failed.", "error");
+          }
+        },
+      });
+    };
+
+    const handleDeleteExhibitor = (ex: any) => {
+      setConfirmAction({
+        title: "Delete Exhibitor Permanently?",
+        message: `Permanently delete exhibitor "${ex.name}" from HBS?`,
+        detail: "Removes the exhibitor profile and organization record from Supabase and revokes EXHIBITOR role access on the owner's account.",
+        danger: true,
+        confirmLabel: "Delete Permanently",
+        run: async () => {
+          try {
+            await ApiService.deleteAdminExhibitor(ex.id);
+            setItems((prev) => prev.filter((x) => x.id !== ex.id));
+            notify("Exhibitor deleted and owner account synced.");
+          } catch (err: any) {
+            notify(err.message || "Failed to delete exhibitor.", "error");
+          }
+        },
+      });
     };
 
     return (
@@ -3937,7 +4051,7 @@ function DashboardPlaceholder({
         <h3 style={{ margin: "0 0 16px", fontSize: 18, color: "var(--midnight)" }}>Registered Exhibitors</h3>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", minWidth: 600, borderCollapse: "collapse", textAlign: "left" }}>
+            <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid #f0ede6", fontSize: 12, color: "#666", textTransform: "uppercase" }}>
                   <th style={{ padding: "10px 12px" }}>Organization</th>
@@ -3950,9 +4064,17 @@ function DashboardPlaceholder({
               <tbody>
                 {items.map((ex: any) => (
                   <tr key={ex.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
-                    <td style={{ padding: 12 }}><b>{ex.name}</b></td>
+                    <td style={{ padding: 12 }}>
+                      <b>{ex.name}</b>
+                      {ex.email && (
+                        <>
+                          <br />
+                          <small style={{ color: "#777" }}>{ex.email}</small>
+                        </>
+                      )}
+                    </td>
                     <td style={{ padding: 12 }}>{ex.city || "Haiti"}</td>
-                    <td style={{ padding: 12, fontSize: 13, color: "#666", maxWidth: 220 }}>{ex.description || "Exhibitor application"}</td>
+                    <td style={{ padding: 12, fontSize: 13, color: "#666", maxWidth: 220 }}>{ex.pitch || ex.description || "Exhibitor application"}</td>
                     <td style={{ padding: 12 }}>
                       <span
                         style={{
@@ -3967,10 +4089,10 @@ function DashboardPlaceholder({
                         {ex.status}
                       </span>
                     </td>
-                    <td style={{ padding: 12, display: "flex", gap: 8 }}>
+                    <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                       {ex.status !== "verified" && (
                         <button
-                          onClick={() => handleApprove(ex.id)}
+                          onClick={() => handleApprove(ex)}
                           style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 10px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
                         >
                           Approve
@@ -3978,12 +4100,26 @@ function DashboardPlaceholder({
                       )}
                       {ex.status !== "rejected" && (
                         <button
-                          onClick={() => handleReject(ex.id)}
+                          onClick={() => handleReject(ex)}
                           style={{ background: "transparent", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 10px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
                         >
                           Reject
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => setEditingEntity({ type: "exhibitor", record: ex })}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                      >
+                        <Pencil size={12} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteExhibitor(ex)}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fce8e6", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                      >
+                        <Trash2 size={12} /> Delete
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -4001,33 +4137,96 @@ function DashboardPlaceholder({
     );
   }
 
-  // Admin Visitors Table
+  // Admin Visitors / Participants Table
   if (title === "Visitors" && role === "admin") {
     if (loading && items.length === 0) {
-      return <SkeletonTable columns={4} rows={5} />;
+      return <SkeletonTable columns={6} rows={5} />;
     }
+
+    const handleDeleteParticipant = (u: any) => {
+      setConfirmAction({
+        title: "Delete Participant Account Permanently?",
+        message: `Permanently delete ${u.name} (${u.email}) from HBS?`,
+        detail: "Removes the account, active sessions, roles, and access permanently from Supabase.",
+        danger: true,
+        confirmLabel: "Delete Account",
+        run: async () => {
+          try {
+            await ApiService.deleteAdminUser(u.id);
+            setItems((prev) => prev.filter((x) => x.id !== u.id));
+            notify("Participant account deleted permanently.");
+          } catch (err: any) {
+            notify(err.message || "Failed to delete participant.", "error");
+          }
+        },
+      });
+    };
+
     return (
       <div style={{ background: "#fff", borderRadius: 14, padding: 22, border: "1px solid #eae5db" }}>
         <h3 style={{ margin: "0 0 16px", fontSize: 18, color: "var(--midnight)" }}>Registered Platform Visitors</h3>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", minWidth: 540, borderCollapse: "collapse", textAlign: "left" }}>
+            <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid #f0ede6", fontSize: 12, color: "#666", textTransform: "uppercase" }}>
                   <th style={{ padding: "10px 12px" }}>Visitor Name</th>
                   <th style={{ padding: "10px 12px" }}>Email</th>
                   <th style={{ padding: "10px 12px" }}>Phone</th>
-                  <th style={{ padding: "10px 12px" }}>Registered Date</th>
+                  <th style={{ padding: "10px 12px" }}>Assigned Roles</th>
+                  <th style={{ padding: "10px 12px" }}>Status</th>
+                  <th style={{ padding: "10px 12px" }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((u: any) => (
                   <tr key={u.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
-                    <td style={{ padding: 12 }}><b>{u.name}</b></td>
+                    <td style={{ padding: 12 }}>
+                      <b>{u.name}</b>
+                      <br />
+                      <small style={{ color: "#777" }}>{u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "Active"}</small>
+                    </td>
                     <td style={{ padding: 12 }}>{u.email}</td>
                     <td style={{ padding: 12 }}>{u.phone || "—"}</td>
-                    <td style={{ padding: 12, color: "#666", fontSize: 13 }}>
-                      {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "Active"}
+                    <td style={{ padding: 12 }}>
+                      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                        {(u.roles || [u.role || "VISITOR"]).map((r: string) => (
+                          <span key={r} style={{ background: "#faf8f5", border: "1px solid #e7ded2", padding: "2px 7px", borderRadius: 6, fontSize: 11, fontWeight: 600 }}>
+                            {formatRoleLabel(r)}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td style={{ padding: 12 }}>
+                      <span
+                        style={{
+                          background: u.status === "suspended" ? "#fce8e6" : "#e6f4ea",
+                          color: u.status === "suspended" ? "#c5221f" : "#137333",
+                          padding: "3px 8px",
+                          borderRadius: 4,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          textTransform: "uppercase",
+                        }}
+                      >
+                        {u.status || "active"}
+                      </span>
+                    </td>
+                    <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                      <button
+                        type="button"
+                        onClick={() => setEditingEntity({ type: "visitor", record: u })}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                      >
+                        <Pencil size={12} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteParticipant(u)}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fce8e6", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                      >
+                        <Trash2 size={12} /> Delete
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -4244,21 +4443,54 @@ function DashboardPlaceholder({
 
   // Visitor My Profile
   if (title === "My profile" && role === "visitor") {
+    const profileRoles: string[] = Array.isArray(currentUser?.roles) && currentUser.roles.length > 0
+      ? currentUser.roles
+      : [currentUser?.role || "VISITOR"];
     return (
       <div style={{ background: "#fff", borderRadius: 14, padding: 26, border: "1px solid #eae5db", maxWidth: 540 }}>
         <h3 style={{ margin: "0 0 16px", fontSize: 19 }}>Your Profile Details</h3>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <div>
             <span style={{ fontSize: 12, color: "#666", display: "block" }}>Full Name</span>
-            <b style={{ fontSize: 16 }}>Member</b>
+            <b style={{ fontSize: 16 }}>{currentUser?.name || "Member"}</b>
           </div>
+          {currentUser?.email && (
+            <div>
+              <span style={{ fontSize: 12, color: "#666", display: "block" }}>Email Address</span>
+              <b style={{ fontSize: 14 }}>{currentUser.email}</b>
+            </div>
+          )}
+          {currentUser?.phone && (
+            <div>
+              <span style={{ fontSize: 12, color: "#666", display: "block" }}>Phone</span>
+              <b style={{ fontSize: 14 }}>{currentUser.phone}</b>
+            </div>
+          )}
           <div>
-            <span style={{ fontSize: 12, color: "#666", display: "block" }}>Membership Tier</span>
-            <b style={{ fontSize: 14, color: "var(--crimson)" }}>Verified Visitor Pass</b>
+            <span style={{ fontSize: 12, color: "#666", display: "block" }}>Assigned Roles</span>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+              {profileRoles.map((r) => (
+                <span key={r} style={{ background: "#faf8f5", border: "1px solid #e7ded2", padding: "3px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, color: "var(--crimson)" }}>
+                  {formatRoleLabel(r)}
+                </span>
+              ))}
+            </div>
           </div>
           <div>
             <span style={{ fontSize: 12, color: "#666", display: "block" }}>Status</span>
-            <span style={{ background: "#e6f4ea", color: "#137333", padding: "3px 8px", borderRadius: 4, fontSize: 12, fontWeight: 600 }}>Active</span>
+            <span
+              style={{
+                background: currentUser?.status === "suspended" ? "#fce8e6" : "#e6f4ea",
+                color: currentUser?.status === "suspended" ? "#c5221f" : "#137333",
+                padding: "3px 8px",
+                borderRadius: 4,
+                fontSize: 12,
+                fontWeight: 600,
+                textTransform: "uppercase",
+              }}
+            >
+              {currentUser?.status || "Active"}
+            </span>
           </div>
         </div>
       </div>
@@ -4409,14 +4641,43 @@ function DashboardPlaceholder({
       return <SkeletonTable columns={6} rows={5} />;
     }
 
-    const handleUpdateSpeaker = async (id: string, updates: any, successMsg: string) => {
-      try {
-        await ApiService.updateAdminSpeaker(id, updates);
-        setItems((prev) => prev.map((s) => (s.id === id ? { ...s, ...updates } : s)));
-        notify(successMsg);
-      } catch (err: any) {
-        notify(err.message || "Failed to update speaker", "error");
-      }
+    const handleUpdateSpeaker = (s: any, updates: any, successMsg: string) => {
+      const nextSt = String(updates.status || "").toLowerCase();
+      setConfirmAction({
+        title: nextSt === "rejected" ? "Reject Speaker Application?" : "Confirm Speaker Status Change",
+        message: `Update "${s.fullName}" speaker status to ${updates.status}?`,
+        detail: "This updates the Supabase database permanently and syncs the SPEAKER role & profile on the applicant's user account.",
+        danger: nextSt === "rejected",
+        confirmLabel: "Confirm Update",
+        run: async () => {
+          try {
+            await ApiService.updateAdminSpeaker(s.id, updates);
+            setItems((prev) => prev.map((x) => (x.id === s.id ? { ...x, ...updates, status: nextSt } : x)));
+            notify(successMsg);
+          } catch (err: any) {
+            notify(err.message || "Failed to update speaker", "error");
+          }
+        },
+      });
+    };
+
+    const handleDeleteSpeaker = (s: any) => {
+      setConfirmAction({
+        title: "Delete Speaker Application Permanently?",
+        message: `Permanently delete "${s.fullName}"'s speaker application?`,
+        detail: "Removes the speaker record from Supabase and revokes synced SPEAKER role access on the applicant's user account.",
+        danger: true,
+        confirmLabel: "Delete Permanently",
+        run: async () => {
+          try {
+            await ApiService.deleteAdminSpeaker(s.id);
+            setItems((prev) => prev.filter((x) => x.id !== s.id));
+            notify("Speaker application deleted and account synced.");
+          } catch (err: any) {
+            notify(err.message || "Failed to delete speaker.", "error");
+          }
+        },
+      });
     };
 
     return (
@@ -4432,7 +4693,7 @@ function DashboardPlaceholder({
         </div>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", minWidth: 640, borderCollapse: "collapse", textAlign: "left" }}>
+            <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid #f0ede6", fontSize: 12, color: "#666", textTransform: "uppercase" }}>
                   <th style={{ padding: "10px 12px" }}>Speaker</th>
@@ -4444,123 +4705,116 @@ function DashboardPlaceholder({
                 </tr>
               </thead>
               <tbody>
-                {items.map((s: any) => (
-                  <tr key={s.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
-                    <td style={{ padding: 12 }}>
-                      <b>{s.fullName}</b>
-                      <br />
-                      <small style={{ color: "#777" }}>{s.email}</small>
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      {s.jobTitle || "Speaker"}
-                      <br />
-                      <small style={{ color: "#666" }}>{s.organization || "Independent"}</small>
-                    </td>
-                    <td style={{ padding: 12, maxWidth: 220 }}>
-                      <span style={{ fontWeight: 600, color: "var(--crimson)" }}>{s.topicTitle || "Keynote"}</span>
-                      <br />
-                      <small style={{ color: "#666" }}>{s.track || "Business & Innovation"}</small>
-                    </td>
-                    <td style={{ padding: 12 }}>{s.preferredCity || "National"}</td>
-                    <td style={{ padding: 12 }}>
-                      <span
-                        style={{
-                          background:
-                            s.status === "APPROVED"
-                              ? "#e6f4ea"
-                              : s.status === "SHORTLISTED"
-                                ? "#e8f0fe"
-                                : s.status === "REJECTED"
-                                  ? "#fce8e6"
-                                  : "#fef7e0",
-                          color:
-                            s.status === "APPROVED"
-                              ? "#137333"
-                              : s.status === "SHORTLISTED"
-                                ? "#1a73e8"
-                                : s.status === "REJECTED"
-                                  ? "#c5221f"
-                                  : "#b06000",
-                          padding: "3px 8px",
-                          borderRadius: 4,
-                          fontSize: 12,
-                          fontWeight: 600,
-                        }}
-                      >
-                        {s.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {s.status !== "APPROVED" && (
-                        <button
-                          onClick={() =>
-                            handleUpdateSpeaker(
-                              s.id,
-                              { status: "APPROVED", isPublished: true },
-                              "Speaker proposal approved & published.",
-                            )
-                          }
+                {items.map((s: any) => {
+                  const st = String(s.status || "submitted").toLowerCase();
+                  return (
+                    <tr key={s.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
+                      <td style={{ padding: 12 }}>
+                        <b>{s.fullName}</b>
+                        <br />
+                        <small style={{ color: "#777" }}>{s.email}</small>
+                      </td>
+                      <td style={{ padding: 12 }}>
+                        {s.position || s.jobTitle || "Speaker"}
+                        <br />
+                        <small style={{ color: "#666" }}>{s.organization || "Independent"}</small>
+                      </td>
+                      <td style={{ padding: 12, maxWidth: 220 }}>
+                        <span style={{ fontWeight: 600, color: "var(--crimson)" }}>{s.proposedTopic || s.topicTitle || "Keynote"}</span>
+                        <br />
+                        <small style={{ color: "#666" }}>{s.speakingFormat || s.track || "keynote"}</small>
+                      </td>
+                      <td style={{ padding: 12 }}>{s.city || s.preferredCity || "National"}</td>
+                      <td style={{ padding: 12 }}>
+                        <span
                           style={{
-                            background: "#137333",
-                            color: "#fff",
-                            border: "none",
-                            padding: "4px 8px",
-                            borderRadius: 6,
+                            background:
+                              st === "approved"
+                                ? "#e6f4ea"
+                                : st === "shortlisted"
+                                  ? "#e8f0fe"
+                                  : st === "rejected"
+                                    ? "#fce8e6"
+                                    : "#fef7e0",
+                            color:
+                              st === "approved"
+                                ? "#137333"
+                                : st === "shortlisted"
+                                  ? "#1a73e8"
+                                  : st === "rejected"
+                                    ? "#c5221f"
+                                    : "#b06000",
+                            padding: "3px 8px",
+                            borderRadius: 4,
                             fontSize: 12,
-                            cursor: "pointer",
                             fontWeight: 600,
+                            textTransform: "uppercase",
                           }}
                         >
-                          Approve
-                        </button>
-                      )}
-                      {s.status !== "SHORTLISTED" && s.status !== "APPROVED" && (
+                          {s.status}
+                        </span>
+                      </td>
+                      <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                        {st !== "approved" && (
+                          <button
+                            onClick={() =>
+                              handleUpdateSpeaker(
+                                s,
+                                { status: "APPROVED", isPublished: true },
+                                "Speaker proposal approved & published.",
+                              )
+                            }
+                            style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {st !== "shortlisted" && st !== "approved" && (
+                          <button
+                            onClick={() =>
+                              handleUpdateSpeaker(
+                                s,
+                                { status: "SHORTLISTED" },
+                                "Speaker shortlisted for review.",
+                              )
+                            }
+                            style={{ background: "#1a73e8", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
+                          >
+                            Shortlist
+                          </button>
+                        )}
+                        {st !== "rejected" && (
+                          <button
+                            onClick={() =>
+                              handleUpdateSpeaker(
+                                s,
+                                { status: "REJECTED" },
+                                "Speaker proposal rejected.",
+                              )
+                            }
+                            style={{ background: "transparent", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
+                          >
+                            Reject
+                          </button>
+                        )}
                         <button
-                          onClick={() =>
-                            handleUpdateSpeaker(
-                              s.id,
-                              { status: "SHORTLISTED" },
-                              "Speaker shortlisted for review.",
-                            )
-                          }
-                          style={{
-                            background: "#1a73e8",
-                            color: "#fff",
-                            border: "none",
-                            padding: "4px 8px",
-                            borderRadius: 6,
-                            fontSize: 12,
-                            cursor: "pointer",
-                          }}
+                          type="button"
+                          onClick={() => setEditingEntity({ type: "speaker", record: s })}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                         >
-                          Shortlist
+                          <Pencil size={12} /> Edit
                         </button>
-                      )}
-                      {s.status !== "REJECTED" && (
                         <button
-                          onClick={() =>
-                            handleUpdateSpeaker(
-                              s.id,
-                              { status: "REJECTED" },
-                              "Speaker proposal rejected.",
-                            )
-                          }
-                          style={{
-                            background: "transparent",
-                            color: "#c5221f",
-                            border: "1px solid #fad2cf",
-                            padding: "4px 8px",
-                            borderRadius: 6,
-                            fontSize: 12,
-                            cursor: "pointer",
-                          }}
+                          type="button"
+                          onClick={() => handleDeleteSpeaker(s)}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fce8e6", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                         >
-                          Reject
+                          <Trash2 size={12} /> Delete
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -4581,14 +4835,43 @@ function DashboardPlaceholder({
       return <SkeletonTable columns={5} rows={5} />;
     }
 
-    const handleUpdatePartner = async (id: string, updates: any, msg: string) => {
-      try {
-        await ApiService.updateAdminPartner(id, updates);
-        setItems((prev) => prev.map((p) => (p.id === id ? { ...p, ...updates } : p)));
-        notify(msg);
-      } catch (err: any) {
-        notify(err.message || "Failed to update partner", "error");
-      }
+    const handleUpdatePartner = (p: any, updates: any, msg: string) => {
+      const nextSt = String(updates.status || "").toLowerCase();
+      setConfirmAction({
+        title: nextSt === "rejected" ? "Reject Partner Proposal?" : "Confirm Partner Approval",
+        message: `Update "${p.organizationName}" partnership status to ${updates.status}?`,
+        detail: "Updates Supabase permanently and synchronizes the PARTNER role & visibility on the linked user account.",
+        danger: nextSt === "rejected",
+        confirmLabel: "Confirm Update",
+        run: async () => {
+          try {
+            await ApiService.updateAdminPartner(p.id, updates);
+            setItems((prev) => prev.map((x) => (x.id === p.id ? { ...x, ...updates, status: nextSt } : x)));
+            notify(msg);
+          } catch (err: any) {
+            notify(err.message || "Failed to update partner", "error");
+          }
+        },
+      });
+    };
+
+    const handleDeletePartner = (p: any) => {
+      setConfirmAction({
+        title: "Delete Partner Proposal Permanently?",
+        message: `Permanently delete partner proposal from "${p.organizationName}"?`,
+        detail: "Removes the partnership record from Supabase and revokes synced PARTNER role access if linked.",
+        danger: true,
+        confirmLabel: "Delete Permanently",
+        run: async () => {
+          try {
+            await ApiService.deleteAdminPartner(p.id);
+            setItems((prev) => prev.filter((x) => x.id !== p.id));
+            notify("Partner proposal deleted and account synced.");
+          } catch (err: any) {
+            notify(err.message || "Failed to delete partner.", "error");
+          }
+        },
+      });
     };
 
     return (
@@ -4598,7 +4881,7 @@ function DashboardPlaceholder({
         </h3>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", minWidth: 620, borderCollapse: "collapse", textAlign: "left" }}>
+            <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid #f0ede6", fontSize: 12, color: "#666", textTransform: "uppercase" }}>
                   <th style={{ padding: "10px 12px" }}>Organization</th>
@@ -4609,57 +4892,75 @@ function DashboardPlaceholder({
                 </tr>
               </thead>
               <tbody>
-                {items.map((p: any) => (
-                  <tr key={p.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
-                    <td style={{ padding: 12 }}>
-                      <b>{p.organizationName}</b>
-                      <br />
-                      <small style={{ color: "#666" }}>{p.organizationType || "Institution"}</small>
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      {p.contactName}
-                      <br />
-                      <small style={{ color: "#777" }}>{p.contactEmail}</small>
-                    </td>
-                    <td style={{ padding: 12, maxWidth: 220 }}>
-                      <span style={{ fontWeight: 600, color: "var(--crimson)" }}>{p.pillar}</span>
-                      <br />
-                      <small style={{ color: "#666" }}>{p.scopeOfCollaboration?.slice(0, 70)}...</small>
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      <span
-                        style={{
-                          background: p.status === "APPROVED" ? "#e6f4ea" : p.status === "REJECTED" ? "#fce8e6" : "#fef7e0",
-                          color: p.status === "APPROVED" ? "#137333" : p.status === "REJECTED" ? "#c5221f" : "#b06000",
-                          padding: "3px 8px",
-                          borderRadius: 4,
-                          fontSize: 12,
-                          fontWeight: 600,
-                        }}
-                      >
-                        {p.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: 12, display: "flex", gap: 8 }}>
-                      {p.status !== "APPROVED" && (
-                        <button
-                          onClick={() => handleUpdatePartner(p.id, { status: "APPROVED", isPublished: true }, "Partner agreement approved.")}
-                          style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
+                {items.map((p: any) => {
+                  const st = String(p.status || "submitted").toLowerCase();
+                  return (
+                    <tr key={p.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
+                      <td style={{ padding: 12 }}>
+                        <b>{p.organizationName}</b>
+                        <br />
+                        <small style={{ color: "#666" }}>{p.organizationType || "Institution"} · {p.city || "Haiti"}</small>
+                      </td>
+                      <td style={{ padding: 12 }}>
+                        {p.contactName}
+                        <br />
+                        <small style={{ color: "#777" }}>{p.email || p.contactEmail}</small>
+                      </td>
+                      <td style={{ padding: 12, maxWidth: 220 }}>
+                        <span style={{ fontWeight: 600, color: "var(--crimson)" }}>{p.pillar || p.organizationType}</span>
+                        <br />
+                        <small style={{ color: "#666" }}>{(p.partnershipObjectives || p.scopeOfCollaboration || "").slice(0, 70)}</small>
+                      </td>
+                      <td style={{ padding: 12 }}>
+                        <span
+                          style={{
+                            background: st === "approved" ? "#e6f4ea" : st === "rejected" ? "#fce8e6" : "#fef7e0",
+                            color: st === "approved" ? "#137333" : st === "rejected" ? "#c5221f" : "#b06000",
+                            padding: "3px 8px",
+                            borderRadius: 4,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            textTransform: "uppercase",
+                          }}
                         >
-                          Approve
-                        </button>
-                      )}
-                      {p.status !== "REJECTED" && (
+                          {p.status}
+                        </span>
+                      </td>
+                      <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                        {st !== "approved" && (
+                          <button
+                            onClick={() => handleUpdatePartner(p, { status: "APPROVED", isPublished: true }, "Partner agreement approved.")}
+                            style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {st !== "rejected" && (
+                          <button
+                            onClick={() => handleUpdatePartner(p, { status: "REJECTED" }, "Partner proposal rejected.")}
+                            style={{ background: "transparent", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
+                          >
+                            Reject
+                          </button>
+                        )}
                         <button
-                          onClick={() => handleUpdatePartner(p.id, { status: "REJECTED" }, "Partner proposal rejected.")}
-                          style={{ background: "transparent", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
+                          type="button"
+                          onClick={() => setEditingEntity({ type: "partner", record: p })}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                         >
-                          Reject
+                          <Pencil size={12} /> Edit
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePartner(p)}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fce8e6", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                        >
+                          <Trash2 size={12} /> Delete
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -4680,14 +4981,42 @@ function DashboardPlaceholder({
       return <SkeletonTable columns={6} rows={5} />;
     }
 
-    const handleUpdateSponsor = async (id: string, updates: any, msg: string) => {
-      try {
-        await ApiService.updateAdminSponsor(id, updates);
-        setItems((prev) => prev.map((s) => (s.id === id ? { ...s, ...updates } : s)));
-        notify(msg);
-      } catch (err: any) {
-        notify(err.message || "Failed to update sponsor", "error");
-      }
+    const handleUpdateSponsor = (s: any, updates: any, msg: string) => {
+      const nextSt = String(updates.reviewStatus || updates.paymentStatus || updates.status || "").toLowerCase();
+      setConfirmAction({
+        title: "Confirm Sponsorship Status Change",
+        message: `Update "${s.companyName}" sponsorship status to ${nextSt.toUpperCase()}?`,
+        detail: "Updates Supabase permanently and synchronizes the SPONSOR role onto the applicant's user account.",
+        confirmLabel: "Confirm Update",
+        run: async () => {
+          try {
+            await ApiService.updateAdminSponsor(s.id, updates);
+            setItems((prev) => prev.map((x) => (x.id === s.id ? { ...x, ...updates, status: nextSt } : x)));
+            notify(msg);
+          } catch (err: any) {
+            notify(err.message || "Failed to update sponsor", "error");
+          }
+        },
+      });
+    };
+
+    const handleDeleteSponsor = (s: any) => {
+      setConfirmAction({
+        title: "Delete Sponsor Application Permanently?",
+        message: `Permanently delete sponsor record for "${s.companyName}"?`,
+        detail: "Removes the sponsorship application from Supabase and revokes synced SPONSOR role access on the user account.",
+        danger: true,
+        confirmLabel: "Delete Permanently",
+        run: async () => {
+          try {
+            await ApiService.deleteAdminSponsor(s.id);
+            setItems((prev) => prev.filter((x) => x.id !== s.id));
+            notify("Sponsor application deleted and account synced.");
+          } catch (err: any) {
+            notify(err.message || "Failed to delete sponsor.", "error");
+          }
+        },
+      });
     };
 
     return (
@@ -4697,77 +5026,80 @@ function DashboardPlaceholder({
         </h3>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", minWidth: 640, borderCollapse: "collapse", textAlign: "left" }}>
+            <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid #f0ede6", fontSize: 12, color: "#666", textTransform: "uppercase" }}>
                   <th style={{ padding: "10px 12px" }}>Company</th>
                   <th style={{ padding: "10px 12px" }}>Tier Package</th>
                   <th style={{ padding: "10px 12px" }}>Commitment (USD)</th>
-                  <th style={{ padding: "10px 12px" }}>Payment Status</th>
-                  <th style={{ padding: "10px 12px" }}>Review</th>
+                  <th style={{ padding: "10px 12px" }}>Status</th>
                   <th style={{ padding: "10px 12px" }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {items.map((s: any) => (
-                  <tr key={s.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
-                    <td style={{ padding: 12 }}>
-                      <b>{s.companyName}</b>
-                      <br />
-                      <small style={{ color: "#777" }}>{s.contactEmail}</small>
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      <span style={{ fontWeight: 600, color: "var(--crimson)" }}>{s.packageTier || "Corporate"}</span>
-                    </td>
-                    <td style={{ padding: 12 }}><b>${Number(s.amountUsd || 0).toLocaleString()}</b></td>
-                    <td style={{ padding: 12 }}>
-                      <span
-                        style={{
-                          background: s.paymentStatus === "PAID" ? "#e6f4ea" : "#fef7e0",
-                          color: s.paymentStatus === "PAID" ? "#137333" : "#b06000",
-                          padding: "3px 8px",
-                          borderRadius: 4,
-                          fontSize: 12,
-                          fontWeight: 600,
-                        }}
-                      >
-                        {s.paymentStatus || "PENDING"}
-                      </span>
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      <span
-                        style={{
-                          background: s.reviewStatus === "APPROVED" ? "#e6f4ea" : s.reviewStatus === "REJECTED" ? "#fce8e6" : "#fef7e0",
-                          color: s.reviewStatus === "APPROVED" ? "#137333" : s.reviewStatus === "REJECTED" ? "#c5221f" : "#b06000",
-                          padding: "3px 8px",
-                          borderRadius: 4,
-                          fontSize: 12,
-                          fontWeight: 600,
-                        }}
-                      >
-                        {s.reviewStatus || "SUBMITTED"}
-                      </span>
-                    </td>
-                    <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {s.reviewStatus !== "APPROVED" && (
-                        <button
-                          onClick={() => handleUpdateSponsor(s.id, { reviewStatus: "APPROVED" }, "Sponsor application approved.")}
-                          style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
+                {items.map((s: any) => {
+                  const st = String(s.status || s.reviewStatus || "submitted").toLowerCase();
+                  return (
+                    <tr key={s.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
+                      <td style={{ padding: 12 }}>
+                        <b>{s.companyName}</b>
+                        <br />
+                        <small style={{ color: "#777" }}>{s.email || s.contactEmail}</small>
+                      </td>
+                      <td style={{ padding: 12 }}>
+                        <span style={{ fontWeight: 600, color: "var(--crimson)" }}>{s.tierName || s.packageTier || "Corporate"}</span>
+                      </td>
+                      <td style={{ padding: 12 }}><b>${Number(s.budgetUsd ?? s.amountUsd ?? 0).toLocaleString()}</b></td>
+                      <td style={{ padding: 12 }}>
+                        <span
+                          style={{
+                            background: ["approved", "paid"].includes(st) ? "#e6f4ea" : st === "rejected" ? "#fce8e6" : "#fef7e0",
+                            color: ["approved", "paid"].includes(st) ? "#137333" : st === "rejected" ? "#c5221f" : "#b06000",
+                            padding: "3px 8px",
+                            borderRadius: 4,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            textTransform: "uppercase",
+                          }}
                         >
-                          Approve
-                        </button>
-                      )}
-                      {s.paymentStatus !== "PAID" && (
+                          {s.status || "submitted"}
+                        </span>
+                      </td>
+                      <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                        {!["approved", "paid"].includes(st) && (
+                          <button
+                            onClick={() => handleUpdateSponsor(s, { reviewStatus: "APPROVED", status: "approved" }, "Sponsor application approved.")}
+                            style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {st !== "paid" && (
+                          <button
+                            onClick={() => handleUpdateSponsor(s, { paymentStatus: "PAID", status: "paid" }, "Invoice marked as paid.")}
+                            style={{ background: "#183f68", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
+                          >
+                            Mark Paid
+                          </button>
+                        )}
                         <button
-                          onClick={() => handleUpdateSponsor(s.id, { paymentStatus: "PAID" }, "Invoice marked as paid.")}
-                          style={{ background: "#183f68", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
+                          type="button"
+                          onClick={() => setEditingEntity({ type: "sponsor", record: s })}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                         >
-                          Mark Paid
+                          <Pencil size={12} /> Edit
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSponsor(s)}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fce8e6", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                        >
+                          <Trash2 size={12} /> Delete
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -4788,14 +5120,43 @@ function DashboardPlaceholder({
       return <SkeletonTable columns={5} rows={5} />;
     }
 
-    const handleUpdateVolunteer = async (id: string, updates: any, msg: string) => {
-      try {
-        await ApiService.updateAdminVolunteer(id, updates);
-        setItems((prev) => prev.map((v) => (v.id === id ? { ...v, ...updates } : v)));
-        notify(msg);
-      } catch (err: any) {
-        notify(err.message || "Failed to update volunteer", "error");
-      }
+    const handleUpdateVolunteer = (v: any, updates: any, msg: string) => {
+      const nextSt = String(updates.status || "").toLowerCase();
+      setConfirmAction({
+        title: nextSt === "rejected" ? "Decline Volunteer Application?" : "Confirm Volunteer Approval",
+        message: `Update ${v.fullName}'s volunteer application status to ${updates.status}?`,
+        detail: "Updates Supabase permanently and synchronizes the VOLUNTEER role onto the applicant's user account.",
+        danger: nextSt === "rejected",
+        confirmLabel: "Confirm Update",
+        run: async () => {
+          try {
+            await ApiService.updateAdminVolunteer(v.id, updates);
+            setItems((prev) => prev.map((x) => (x.id === v.id ? { ...x, ...updates, status: nextSt } : x)));
+            notify(msg);
+          } catch (err: any) {
+            notify(err.message || "Failed to update volunteer", "error");
+          }
+        },
+      });
+    };
+
+    const handleDeleteVolunteer = (v: any) => {
+      setConfirmAction({
+        title: "Delete Volunteer Application Permanently?",
+        message: `Permanently delete volunteer application for "${v.fullName}"?`,
+        detail: "Removes the volunteer record from Supabase and revokes synced VOLUNTEER role access on the user account.",
+        danger: true,
+        confirmLabel: "Delete Permanently",
+        run: async () => {
+          try {
+            await ApiService.deleteAdminVolunteer(v.id);
+            setItems((prev) => prev.filter((x) => x.id !== v.id));
+            notify("Volunteer application deleted and account synced.");
+          } catch (err: any) {
+            notify(err.message || "Failed to delete volunteer.", "error");
+          }
+        },
+      });
     };
 
     return (
@@ -4805,7 +5166,7 @@ function DashboardPlaceholder({
         </h3>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", minWidth: 620, borderCollapse: "collapse", textAlign: "left" }}>
+            <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid #f0ede6", fontSize: 12, color: "#666", textTransform: "uppercase" }}>
                   <th style={{ padding: "10px 12px" }}>Volunteer</th>
@@ -4816,55 +5177,75 @@ function DashboardPlaceholder({
                 </tr>
               </thead>
               <tbody>
-                {items.map((v: any) => (
-                  <tr key={v.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
-                    <td style={{ padding: 12 }}>
-                      <b>{v.fullName}</b>
-                      <br />
-                      <small style={{ color: "#777" }}>{v.email} · {v.phone}</small>
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      <span style={{ fontWeight: 600, color: "var(--crimson)" }}>{v.preferredTrack}</span>
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      {v.city || "Haiti"}
-                      <br />
-                      <small style={{ color: "#666" }}>{v.availability || "Full Summit"}</small>
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      <span
-                        style={{
-                          background: v.status === "APPROVED" ? "#e6f4ea" : v.status === "REJECTED" ? "#fce8e6" : "#fef7e0",
-                          color: v.status === "APPROVED" ? "#137333" : v.status === "REJECTED" ? "#c5221f" : "#b06000",
-                          padding: "3px 8px",
-                          borderRadius: 4,
-                          fontSize: 12,
-                          fontWeight: 600,
-                        }}
-                      >
-                        {v.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: 12, display: "flex", gap: 8 }}>
-                      {v.status !== "APPROVED" && (
-                        <button
-                          onClick={() => handleUpdateVolunteer(v.id, { status: "APPROVED" }, "Volunteer accepted for summit duty.")}
-                          style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
+                {items.map((v: any) => {
+                  const st = String(v.status || "submitted").toLowerCase();
+                  return (
+                    <tr key={v.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
+                      <td style={{ padding: 12 }}>
+                        <b>{v.fullName}</b>
+                        <br />
+                        <small style={{ color: "#777" }}>{v.email} · {v.phone}</small>
+                      </td>
+                      <td style={{ padding: 12 }}>
+                        <span style={{ fontWeight: 600, color: "var(--crimson)" }}>
+                          {v.assignedRole || v.preferredTrack || (Array.isArray(v.preferredRoles) ? v.preferredRoles.join(", ") : "Volunteer")}
+                        </span>
+                      </td>
+                      <td style={{ padding: 12 }}>
+                        {v.assignedCity || v.preferredCity || v.city || v.cityOfResidence || "Haiti"}
+                        <br />
+                        <small style={{ color: "#666" }}>{v.availability || "Full Summit"}</small>
+                      </td>
+                      <td style={{ padding: 12 }}>
+                        <span
+                          style={{
+                            background: st === "approved" ? "#e6f4ea" : st === "rejected" ? "#fce8e6" : "#fef7e0",
+                            color: st === "approved" ? "#137333" : st === "rejected" ? "#c5221f" : "#b06000",
+                            padding: "3px 8px",
+                            borderRadius: 4,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            textTransform: "uppercase",
+                          }}
                         >
-                          Approve
-                        </button>
-                      )}
-                      {v.status !== "REJECTED" && (
+                          {v.status}
+                        </span>
+                      </td>
+                      <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                        {st !== "approved" && (
+                          <button
+                            onClick={() => handleUpdateVolunteer(v, { status: "APPROVED" }, "Volunteer accepted for summit duty.")}
+                            style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {st !== "rejected" && (
+                          <button
+                            onClick={() => handleUpdateVolunteer(v, { status: "REJECTED" }, "Volunteer application declined.")}
+                            style={{ background: "transparent", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
+                          >
+                            Decline
+                          </button>
+                        )}
                         <button
-                          onClick={() => handleUpdateVolunteer(v.id, { status: "REJECTED" }, "Volunteer application declined.")}
-                          style={{ background: "transparent", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
+                          type="button"
+                          onClick={() => setEditingEntity({ type: "volunteer", record: v })}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                         >
-                          Decline
+                          <Pencil size={12} /> Edit
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteVolunteer(v)}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fce8e6", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                        >
+                          <Trash2 size={12} /> Delete
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -4885,14 +5266,42 @@ function DashboardPlaceholder({
       return <SkeletonTable columns={6} rows={5} />;
     }
 
-    const handleScoreProject = async (id: string, score: number, status: string) => {
-      try {
-        await ApiService.updateAdminProject(id, { evaluationScore: score, status });
-        setItems((prev) => prev.map((p) => (p.id === id ? { ...p, evaluationScore: score, status } : p)));
-        notify(`Project score updated to ${score}/100 and marked as ${status}.`);
-      } catch (err: any) {
-        notify(err.message || "Failed to update project", "error");
-      }
+    const handleScoreProject = (p: any, score: number, status: string) => {
+      const nextSt = status.toLowerCase();
+      setConfirmAction({
+        title: "Confirm Project Evaluation Update",
+        message: `Set "${p.projectName || p.projectTitle}" score to ${score}/100 and status to ${status}?`,
+        detail: "Updates Supabase permanently and synchronizes the FOUNDER role onto the founder's user account & Investor dealflow.",
+        confirmLabel: "Confirm Evaluation",
+        run: async () => {
+          try {
+            await ApiService.updateAdminProject(p.id, { evaluationScore: score, score, status });
+            setItems((prev) => prev.map((x) => (x.id === p.id ? { ...x, score, evaluationScore: score, status: nextSt } : x)));
+            notify(`Project score updated to ${score}/100 and marked as ${status}.`);
+          } catch (err: any) {
+            notify(err.message || "Failed to update project", "error");
+          }
+        },
+      });
+    };
+
+    const handleDeleteProject = (p: any) => {
+      setConfirmAction({
+        title: "Delete Project Submission Permanently?",
+        message: `Permanently delete project submission "${p.projectName || p.projectTitle}"?`,
+        detail: "Removes the project from Supabase, Investor dealflow, and revokes synced FOUNDER role access if linked.",
+        danger: true,
+        confirmLabel: "Delete Permanently",
+        run: async () => {
+          try {
+            await ApiService.deleteAdminProject(p.id);
+            setItems((prev) => prev.filter((x) => x.id !== p.id));
+            notify("Project submission deleted and account synced.");
+          } catch (err: any) {
+            notify(err.message || "Failed to delete project.", "error");
+          }
+        },
+      });
     };
 
     return (
@@ -4902,7 +5311,7 @@ function DashboardPlaceholder({
         </h3>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", minWidth: 660, borderCollapse: "collapse", textAlign: "left" }}>
+            <table style={{ width: "100%", minWidth: 700, borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid #f0ede6", fontSize: 12, color: "#666", textTransform: "uppercase" }}>
                   <th style={{ padding: "10px 12px" }}>Startup / Founder</th>
@@ -4914,54 +5323,77 @@ function DashboardPlaceholder({
                 </tr>
               </thead>
               <tbody>
-                {items.map((p: any) => (
-                  <tr key={p.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
-                    <td style={{ padding: 12 }}>
-                      <b>{p.projectTitle}</b>
-                      <br />
-                      <small style={{ color: "#777" }}>{p.founderName} · {p.contactEmail}</small>
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      {p.sector}
-                      <br />
-                      <small style={{ color: "#666" }}>{p.targetCity || "Haiti"}</small>
-                    </td>
-                    <td style={{ padding: 12 }}><b>${Number(p.fundingGoalUsd || 0).toLocaleString()}</b></td>
-                    <td style={{ padding: 12 }}>
-                      <span style={{ fontWeight: 700, color: "var(--crimson)", fontSize: 14 }}>
-                        {p.evaluationScore ? `${p.evaluationScore}/100` : "Unscored"}
-                      </span>
-                    </td>
-                    <td style={{ padding: 12 }}>
-                      <span
-                        style={{
-                          background: p.status === "ACCEPTED" ? "#e6f4ea" : p.status === "SHORTLISTED" ? "#e8f0fe" : "#fef7e0",
-                          color: p.status === "ACCEPTED" ? "#137333" : p.status === "SHORTLISTED" ? "#1a73e8" : "#b06000",
-                          padding: "3px 8px",
-                          borderRadius: 4,
-                          fontSize: 12,
-                          fontWeight: 600,
-                        }}
-                      >
-                        {p.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      <button
-                        onClick={() => handleScoreProject(p.id, 92, "ACCEPTED")}
-                        style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
-                      >
-                        Accept (92)
-                      </button>
-                      <button
-                        onClick={() => handleScoreProject(p.id, 75, "SHORTLISTED")}
-                        style={{ background: "#1a73e8", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
-                      >
-                        Shortlist (75)
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {items.map((p: any) => {
+                  const st = String(p.status || "submitted").toLowerCase();
+                  const effectiveScore = p.score ?? p.evaluationScore;
+                  return (
+                    <tr key={p.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
+                      <td style={{ padding: 12 }}>
+                        <b>{p.projectName || p.projectTitle}</b>
+                        <br />
+                        <small style={{ color: "#777" }}>{p.founderName} · {p.founderEmail || p.contactEmail}</small>
+                      </td>
+                      <td style={{ padding: 12 }}>
+                        {p.industry || p.sector}
+                        <br />
+                        <small style={{ color: "#666" }}>{p.city || p.targetCity || "Haiti"}</small>
+                      </td>
+                      <td style={{ padding: 12 }}><b>${Number(p.investmentRequestedUsd ?? p.fundingGoalUsd ?? 0).toLocaleString()}</b></td>
+                      <td style={{ padding: 12 }}>
+                        <span style={{ fontWeight: 700, color: "var(--crimson)", fontSize: 14 }}>
+                          {effectiveScore ? `${effectiveScore}/100` : "Unscored"}
+                        </span>
+                      </td>
+                      <td style={{ padding: 12 }}>
+                        <span
+                          style={{
+                            background: ["accepted", "approved"].includes(st) ? "#e6f4ea" : st === "shortlisted" ? "#e8f0fe" : st === "rejected" ? "#fce8e6" : "#fef7e0",
+                            color: ["accepted", "approved"].includes(st) ? "#137333" : st === "shortlisted" ? "#1a73e8" : st === "rejected" ? "#c5221f" : "#b06000",
+                            padding: "3px 8px",
+                            borderRadius: 4,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            textTransform: "uppercase",
+                          }}
+                        >
+                          {p.status}
+                        </span>
+                      </td>
+                      <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                        {!["accepted", "approved"].includes(st) && (
+                          <button
+                            onClick={() => handleScoreProject(p, 92, "approved")}
+                            style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
+                          >
+                            Accept (92)
+                          </button>
+                        )}
+                        {st !== "shortlisted" && (
+                          <button
+                            onClick={() => handleScoreProject(p, 75, "shortlisted")}
+                            style={{ background: "#1a73e8", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
+                          >
+                            Shortlist (75)
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setEditingEntity({ type: "project", record: p })}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                        >
+                          <Pencil size={12} /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteProject(p)}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fce8e6", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                        >
+                          <Trash2 size={12} /> Delete
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -5181,20 +5613,49 @@ function DashboardPlaceholder({
     );
   }
 
+    return (
+      <section className="dash-placeholder">
+        <div>
+          <Check />
+        </div>
+        <span>{role.toUpperCase()} WORKSPACE</span>
+        <h2>{title}</h2>
+        <p>
+          This workspace section is connected to live HBS services and database records.
+        </p>
+        <button className="button outline" onClick={() => notify(`${title} preferences saved.`)}>
+          Save preferences
+        </button>
+      </section>
+    );
+  };
+
   return (
-    <section className="dash-placeholder">
-      <div>
-        <Check />
-      </div>
-      <span>{role.toUpperCase()} WORKSPACE</span>
-      <h2>{title}</h2>
-      <p>
-        This workspace section is connected to live HBS services and database records.
-      </p>
-      <button className="button outline" onClick={() => notify(`${title} preferences saved.`)}>
-        Save preferences
-      </button>
-    </section>
+    <>
+      {renderSectionContent()}
+      {editingEntity && (
+        <AdminEntityEditor
+          entityType={editingEntity.type}
+          record={editingEntity.record}
+          onClose={() => setEditingEntity(null)}
+          onSaved={(updated) => {
+            setItems((prev) => prev.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)));
+          }}
+          notify={notify}
+        />
+      )}
+      <ConfirmActionModal
+        open={Boolean(confirmAction)}
+        title={confirmAction?.title || ""}
+        message={confirmAction?.message || ""}
+        detail={confirmAction?.detail}
+        danger={Boolean(confirmAction?.danger)}
+        confirmLabel={confirmAction?.confirmLabel || "Confirm"}
+        busy={confirmBusy}
+        onConfirm={executeConfirmAction}
+        onCancel={() => !confirmBusy && setConfirmAction(null)}
+      />
+    </>
   );
 }
 
@@ -5378,16 +5839,23 @@ function AdminOverview() {
 
   useEffect(() => {
     let mounted = true;
-    ApiService.getAdminOverview()
-      .then((res: any) => {
-        if (mounted && Array.isArray(res)) setAnalytics(res);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (mounted) setOverviewLoading(false);
-      });
+    const loadOverview = () => {
+      ApiService.getAdminOverview()
+        .then((res: any) => {
+          if (mounted && Array.isArray(res)) setAnalytics(res);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (mounted) setOverviewLoading(false);
+        });
+    };
+    loadOverview();
+    window.addEventListener("hbs:admin-data-mutated", loadOverview);
+    window.addEventListener("hbs:admin-events-mutated", loadOverview);
     return () => {
       mounted = false;
+      window.removeEventListener("hbs:admin-data-mutated", loadOverview);
+      window.removeEventListener("hbs:admin-events-mutated", loadOverview);
     };
   }, []);
 

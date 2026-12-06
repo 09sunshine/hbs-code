@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { db, checkDatabaseConnection } from "../../config/database.js";
+import { db, pool, checkDatabaseConnection } from "../../config/database.js";
 import {
   events,
   cities,
@@ -20,8 +20,9 @@ import {
   experienceBookings,
   b2bMeetings,
   auditLogs,
+  roleProfiles,
 } from "../../database/schema/index.js";
-import { eq, sql, desc } from "drizzle-orm";
+import { eq, sql, desc, and, ne } from "drizzle-orm";
 import { sendSuccess } from "../../utils/response.js";
 import { AppError } from "../../errors/app-error.js";
 import { memoryUserStore } from "../auth/auth.controller.js";
@@ -41,6 +42,19 @@ import { memoryExperiencesStore, memoryB2BStore } from "../experiences/experienc
 import { logger } from "../../config/logger.js";
 
 export class AdminController {
+  private static isUuid(id: string): boolean {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+  }
+
+  private static async bumpPlatformCaches(userId?: string | null) {
+    await Promise.all([
+      redisClient.incr("cache:v:admin"),
+      redisClient.incr("cache:v:exhibitors"),
+      redisClient.incr("cache:v:events"),
+      userId ? RolesService.invalidateUserAuthCache(userId) : Promise.resolve(),
+    ]).catch(() => {});
+  }
+
   /**
    * Real platform overview analytics aggregated from the database
    */
@@ -572,10 +586,17 @@ export class AdminController {
         const rows = await db
           .select({
             id: exhibitorProfiles.id,
+            organizationId: organizations.id,
+            ownerId: organizations.ownerId,
             name: organizations.name,
+            email: organizations.email,
+            phone: organizations.phone,
+            website: organizations.website,
             category: organizations.city,
             city: organizations.city,
             logoUrl: organizations.logoUrl,
+            pitch: exhibitorProfiles.pitch,
+            story: exhibitorProfiles.story,
             status: exhibitorProfiles.verificationStatus,
             description: exhibitorProfiles.story,
             createdAt: organizations.createdAt,
@@ -594,84 +615,350 @@ export class AdminController {
   }
 
   /**
-   * Approve an exhibitor application
+   * Approve an exhibitor application and sync owner's EXHIBITOR account role
    */
   static async approveExhibitor(req: Request, res: Response, next: NextFunction) {
     try {
       const id = String(req.params.id);
       const isConnected = await checkDatabaseConnection();
+      let ownerId: string | null = null;
 
       if (isConnected) {
-        await db
-          .update(exhibitorProfiles)
-          .set({ verificationStatus: "verified", updatedAt: new Date() })
-          .where(eq(exhibitorProfiles.id, id));
+        const existing = await db
+          .select({
+            profileId: exhibitorProfiles.id,
+            orgId: organizations.id,
+            ownerId: organizations.ownerId,
+            name: organizations.name,
+            email: organizations.email,
+            city: organizations.city,
+            pitch: exhibitorProfiles.pitch,
+          })
+          .from(exhibitorProfiles)
+          .innerJoin(organizations, eq(exhibitorProfiles.organizationId, organizations.id))
+          .where(eq(exhibitorProfiles.id, id))
+          .limit(1);
+
+        if (existing.length === 0) throw AppError.notFound("Exhibitor record not found.");
+        ownerId = existing[0].ownerId;
+
         await Promise.all([
-          redisClient.incr("cache:v:exhibitors"),
-          redisClient.incr("cache:v:admin"),
-        ]).catch(() => {});
+          db
+            .update(exhibitorProfiles)
+            .set({ verificationStatus: "verified", updatedAt: new Date() })
+            .where(eq(exhibitorProfiles.id, id)),
+          db
+            .update(organizations)
+            .set({ isVerified: true, status: "active", updatedAt: new Date() })
+            .where(eq(organizations.id, existing[0].orgId)),
+        ]);
+
+        await RolesService.syncDomainLifecycleToUserAccount({
+          userId: ownerId,
+          email: existing[0].email,
+          roleName: "EXHIBITOR",
+          lifecycle: "approve",
+          organization: existing[0].name,
+          city: existing[0].city,
+          profileData: { pitch: existing[0].pitch },
+          actorUserId: req.user?.id,
+          ipAddress: req.ip,
+        });
+
+        await AdminController.bumpPlatformCaches(ownerId);
       }
 
-      return sendSuccess(res, { id, status: "verified" }, "Exhibitor application approved.");
+      return sendSuccess(res, { id, status: "verified", ownerId }, "Exhibitor application approved and synced.");
     } catch (err) {
       next(err);
     }
   }
 
   /**
-   * Reject an exhibitor application
+   * Reject an exhibitor application and sync owner's account
    */
   static async rejectExhibitor(req: Request, res: Response, next: NextFunction) {
     try {
       const id = String(req.params.id);
       const isConnected = await checkDatabaseConnection();
+      let ownerId: string | null = null;
 
       if (isConnected) {
-        await db
-          .update(exhibitorProfiles)
-          .set({ verificationStatus: "rejected", updatedAt: new Date() })
-          .where(eq(exhibitorProfiles.id, id));
+        const existing = await db
+          .select({
+            profileId: exhibitorProfiles.id,
+            orgId: organizations.id,
+            ownerId: organizations.ownerId,
+            name: organizations.name,
+            email: organizations.email,
+            city: organizations.city,
+          })
+          .from(exhibitorProfiles)
+          .innerJoin(organizations, eq(exhibitorProfiles.organizationId, organizations.id))
+          .where(eq(exhibitorProfiles.id, id))
+          .limit(1);
+
+        if (existing.length === 0) throw AppError.notFound("Exhibitor record not found.");
+        ownerId = existing[0].ownerId;
+
         await Promise.all([
-          redisClient.incr("cache:v:exhibitors"),
-          redisClient.incr("cache:v:admin"),
-        ]).catch(() => {});
+          db
+            .update(exhibitorProfiles)
+            .set({ verificationStatus: "rejected", updatedAt: new Date() })
+            .where(eq(exhibitorProfiles.id, id)),
+          db
+            .update(organizations)
+            .set({ isVerified: false, updatedAt: new Date() })
+            .where(eq(organizations.id, existing[0].orgId)),
+        ]);
+
+        await RolesService.syncDomainLifecycleToUserAccount({
+          userId: ownerId,
+          email: existing[0].email,
+          roleName: "EXHIBITOR",
+          lifecycle: "reject",
+          organization: existing[0].name,
+          city: existing[0].city,
+          actorUserId: req.user?.id,
+          ipAddress: req.ip,
+        });
+
+        await AdminController.bumpPlatformCaches(ownerId);
       }
 
-      return sendSuccess(res, { id, status: "rejected" }, "Exhibitor application rejected.");
+      return sendSuccess(res, { id, status: "rejected", ownerId }, "Exhibitor application rejected and synced.");
     } catch (err) {
       next(err);
     }
   }
 
   /**
-   * List all registered visitors
+   * Edit exhibitor profile & organization details + sync owner user account
+   */
+  static async updateExhibitor(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid exhibitor UUID is required.");
+
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const existing = await db
+        .select({
+          profileId: exhibitorProfiles.id,
+          organizationId: organizations.id,
+          ownerId: organizations.ownerId,
+          name: organizations.name,
+          email: organizations.email,
+          phone: organizations.phone,
+          website: organizations.website,
+          city: organizations.city,
+          pitch: exhibitorProfiles.pitch,
+          story: exhibitorProfiles.story,
+          status: exhibitorProfiles.verificationStatus,
+        })
+        .from(exhibitorProfiles)
+        .innerJoin(organizations, eq(exhibitorProfiles.organizationId, organizations.id))
+        .where(eq(exhibitorProfiles.id, id))
+        .limit(1);
+
+      if (existing.length === 0) throw AppError.notFound("Exhibitor record not found.");
+      const cur = existing[0];
+
+      const { name, city, email, phone, website, pitch, story, description, status } = req.body;
+      const nextStatus = status !== undefined ? String(status).toLowerCase() : cur.status;
+      if (!["pending", "verified", "rejected"].includes(nextStatus)) {
+        throw AppError.badRequest("status must be 'pending', 'verified', or 'rejected'.");
+      }
+
+      const nextName = name !== undefined ? String(name).trim() || cur.name : cur.name;
+      const nextCity = city !== undefined ? String(city).trim() || cur.city : cur.city;
+      const nextEmail = email !== undefined ? String(email).trim().toLowerCase() || cur.email : cur.email;
+      const nextPhone = phone !== undefined ? String(phone).trim() || null : cur.phone;
+      const nextWebsite = website !== undefined ? String(website).trim() || null : cur.website;
+      const nextPitch = pitch !== undefined ? String(pitch).trim() : cur.pitch;
+      const nextStory = (story ?? description) !== undefined ? String(story ?? description).trim() : cur.story;
+
+      await Promise.all([
+        db
+          .update(organizations)
+          .set({
+            name: nextName,
+            city: nextCity,
+            email: nextEmail,
+            phone: nextPhone,
+            website: nextWebsite,
+            bio: nextStory,
+            isVerified: nextStatus === "verified",
+            status: nextStatus === "rejected" ? "suspended" : "active",
+            updatedAt: new Date(),
+          })
+          .where(eq(organizations.id, cur.organizationId)),
+        db
+          .update(exhibitorProfiles)
+          .set({
+            pitch: nextPitch,
+            story: nextStory,
+            verificationStatus: nextStatus,
+            updatedAt: new Date(),
+          })
+          .where(eq(exhibitorProfiles.id, id)),
+      ]);
+
+      await RolesService.syncDomainLifecycleToUserAccount({
+        userId: cur.ownerId,
+        email: nextEmail,
+        roleName: "EXHIBITOR",
+        lifecycle: nextStatus === "verified" ? "approve" : nextStatus === "rejected" ? "reject" : "update",
+        organization: nextName,
+        city: nextCity,
+        profileData: { pitch: nextPitch, story: nextStory },
+        actorUserId: req.user?.id,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(cur.ownerId);
+
+      return sendSuccess(
+        res,
+        {
+          id,
+          organizationId: cur.organizationId,
+          ownerId: cur.ownerId,
+          name: nextName,
+          category: nextCity,
+          city: nextCity,
+          email: nextEmail,
+          phone: nextPhone,
+          website: nextWebsite,
+          pitch: nextPitch,
+          story: nextStory,
+          description: nextStory,
+          status: nextStatus,
+        },
+        "Exhibitor updated and synced to user account.",
+      );
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Delete exhibitor profile & organization permanently and revoke EXHIBITOR role on owner account
+   */
+  static async deleteExhibitor(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid exhibitor UUID is required.");
+
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const existing = await db
+        .select({
+          profileId: exhibitorProfiles.id,
+          organizationId: organizations.id,
+          ownerId: organizations.ownerId,
+          name: organizations.name,
+          email: organizations.email,
+        })
+        .from(exhibitorProfiles)
+        .innerJoin(organizations, eq(exhibitorProfiles.organizationId, organizations.id))
+        .where(eq(exhibitorProfiles.id, id))
+        .limit(1);
+
+      if (existing.length === 0) throw AppError.notFound("Exhibitor record not found.");
+      const cur = existing[0];
+
+      await pool.query(
+        `WITH
+          del_hist AS (DELETE FROM public.booth_reservation_history WHERE reservation_id IN (SELECT id FROM public.booth_reservations WHERE organization_id = $1::uuid)),
+          del_bres AS (DELETE FROM public.booth_reservations WHERE organization_id = $1::uuid),
+          del_prods AS (DELETE FROM public.products WHERE organization_id = $1::uuid),
+          del_docs AS (DELETE FROM public.exhibitor_documents WHERE organization_id = $1::uuid),
+          del_mem AS (DELETE FROM public.organization_members WHERE organization_id = $1::uuid),
+          del_prof AS (DELETE FROM public.exhibitor_profiles WHERE id = $2::uuid)
+        DELETE FROM public.organizations WHERE id = $1::uuid`,
+        [cur.organizationId, id],
+      );
+
+      await RolesService.syncDomainLifecycleToUserAccount({
+        userId: cur.ownerId,
+        email: cur.email,
+        roleName: "EXHIBITOR",
+        lifecycle: "delete",
+        organization: cur.name,
+        actorUserId: req.user?.id,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(cur.ownerId);
+
+      return sendSuccess(res, { deleted: true, id, name: cur.name }, "Exhibitor deleted and account synced.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * List all registered participants / visitors (with role & status info)
    */
   static async listVisitors(_req: Request, res: Response, next: NextFunction) {
     try {
       const isConnected = await checkDatabaseConnection();
       if (isConnected) {
-        const visitorList = await db
-          .select({
-            id: users.id,
-            name: users.name,
-            email: users.email,
-            phone: users.phone,
-            createdAt: users.createdAt,
-          })
-          .from(users)
-          .where(eq(users.role, "VISITOR"))
-          .orderBy(desc(users.createdAt));
+        const [allUsers, allAssigned] = await Promise.all([
+          db
+            .select({
+              id: users.id,
+              name: users.name,
+              email: users.email,
+              phone: users.phone,
+              role: users.role,
+              status: users.status,
+              createdAt: users.createdAt,
+            })
+            .from(users)
+            .orderBy(desc(users.createdAt)),
+          db
+            .select({
+              userId: userRoles.userId,
+              roleName: roles.name,
+            })
+            .from(userRoles)
+            .innerJoin(roles, eq(userRoles.roleId, roles.id)),
+        ]);
 
-        return sendSuccess(res, visitorList);
+        const rolesByUser = new Map<string, string[]>();
+        for (const r of allAssigned) {
+          const arr = rolesByUser.get(r.userId) || [];
+          arr.push(r.roleName);
+          rolesByUser.set(r.userId, arr);
+        }
+
+        const participantList = allUsers
+          .filter((u) => !isSingleAdminEmail(u.email))
+          .map((u) => {
+            const sanitizedRoles = RolesService.sanitizeAssignedRoles(u.email, u.role, rolesByUser.get(u.id) || []);
+            return {
+              ...u,
+              roles: sanitizedRoles,
+            };
+          });
+
+        return sendSuccess(res, participantList);
       }
 
       const memVisitors = Array.from(memoryUserStore.values())
-        .filter((u) => u.role === "VISITOR")
+        .filter((u) => !isSingleAdminEmail(u.email))
         .map((u) => ({
           id: u.id,
           name: u.name,
           email: u.email,
           phone: u.phone || null,
+          role: u.role || "VISITOR",
+          roles: u.roles || [u.role || "VISITOR"],
+          status: u.status || "active",
           createdAt: u.createdAt,
         }));
 
@@ -807,18 +1094,139 @@ export class AdminController {
         throw AppError.notFound("Speaker application not found.");
       }
 
+      const normalizedStatus = status ? status.toLowerCase() : "approved";
       const enriched = {
         ...targetRecord,
         status: status || targetRecord.status || "APPROVED",
-        isPublished: isPublished !== undefined ? Boolean(isPublished) : true,
+        isPublished: isPublished !== undefined ? Boolean(isPublished) : normalizedStatus === "approved",
       };
       memorySpeakersStore.set(id, enriched);
-      if (isConnected && String(status || "").toUpperCase() === "APPROVED" && targetRecord?.userId) {
-        await RolesService.ensureUserRoleRecord(targetRecord.userId, "SPEAKER", req.user?.id);
-        await RolesService.invalidateUserAuthCache(targetRecord.userId);
+      if (isConnected) {
+        const lifecycle = normalizedStatus === "approved" ? "approve" : normalizedStatus === "rejected" ? "reject" : "update";
+        await RolesService.syncDomainLifecycleToUserAccount({
+          userId: targetRecord?.userId,
+          email: targetRecord?.email,
+          name: targetRecord?.fullName,
+          roleName: "SPEAKER",
+          lifecycle,
+          organization: targetRecord?.organization,
+          city: targetRecord?.city,
+          profileData: {
+            proposedTopic: targetRecord?.proposedTopic,
+            speakingFormat: targetRecord?.speakingFormat,
+            position: targetRecord?.position,
+          },
+          actorUserId: req.user?.id,
+          reviewNotes: adminNotes,
+          ipAddress: req.ip,
+        });
+        await AdminController.bumpPlatformCaches(targetRecord?.userId);
       }
 
       return sendSuccess(res, enriched, `Speaker application updated to ${status}.`);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Edit speaker application fields permanently and sync user account
+   */
+  static async updateSpeaker(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid speaker UUID is required.");
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const existing = await db.select().from(speakerApplications).where(eq(speakerApplications.id, id)).limit(1);
+      if (existing.length === 0) throw AppError.notFound("Speaker application not found.");
+      const cur = existing[0];
+
+      const b = req.body || {};
+      const nextStatus = b.status !== undefined ? String(b.status).toLowerCase() : cur.status;
+      const [updated] = await db
+        .update(speakerApplications)
+        .set({
+          fullName: b.fullName !== undefined ? String(b.fullName).trim() || cur.fullName : cur.fullName,
+          email: b.email !== undefined ? String(b.email).trim().toLowerCase() || cur.email : cur.email,
+          phone: b.phone !== undefined ? String(b.phone).trim() || cur.phone : cur.phone,
+          country: b.country !== undefined ? String(b.country).trim() || cur.country : cur.country,
+          city: b.city !== undefined ? String(b.city).trim() || cur.city : cur.city,
+          organization: b.organization !== undefined ? String(b.organization).trim() || cur.organization : cur.organization,
+          position: b.position !== undefined ? String(b.position).trim() || cur.position : cur.position,
+          biography: b.biography !== undefined ? String(b.biography).trim() : cur.biography,
+          expertise: b.expertise !== undefined ? String(b.expertise).trim() : cur.expertise,
+          proposedTopic: b.proposedTopic !== undefined ? String(b.proposedTopic).trim() || cur.proposedTopic : cur.proposedTopic,
+          presentationSummary: b.presentationSummary !== undefined ? String(b.presentationSummary).trim() : cur.presentationSummary,
+          speakingFormat: b.speakingFormat !== undefined ? String(b.speakingFormat).trim() || cur.speakingFormat : cur.speakingFormat,
+          status: nextStatus,
+          adminNotes: b.adminNotes !== undefined ? b.adminNotes : cur.adminNotes,
+          updatedAt: new Date(),
+        })
+        .where(eq(speakerApplications.id, id))
+        .returning();
+
+      memorySpeakersStore.set(id, updated);
+
+      const lifecycle =
+        nextStatus === "approved" || nextStatus === "assigned"
+          ? "approve"
+          : nextStatus === "rejected"
+            ? "reject"
+            : "update";
+      const linkedUserId = await RolesService.syncDomainLifecycleToUserAccount({
+        userId: updated.userId,
+        email: updated.email,
+        name: updated.fullName,
+        roleName: "SPEAKER",
+        lifecycle,
+        organization: updated.organization,
+        city: updated.city,
+        profileData: {
+          proposedTopic: updated.proposedTopic,
+          speakingFormat: updated.speakingFormat,
+          position: updated.position,
+        },
+        actorUserId: req.user?.id,
+        reviewNotes: updated.adminNotes,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, updated, "Speaker application updated and synced to user account.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Delete speaker application permanently and revoke SPEAKER role/profile on user account
+   */
+  static async deleteSpeaker(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid speaker UUID is required.");
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const [deleted] = await db.delete(speakerApplications).where(eq(speakerApplications.id, id)).returning();
+      if (!deleted) throw AppError.notFound("Speaker application not found.");
+      memorySpeakersStore.delete(id);
+
+      const linkedUserId = await RolesService.syncDomainLifecycleToUserAccount({
+        userId: deleted.userId,
+        email: deleted.email,
+        name: deleted.fullName,
+        roleName: "SPEAKER",
+        lifecycle: "delete",
+        organization: deleted.organization,
+        actorUserId: req.user?.id,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, { deleted: true, id }, "Speaker application deleted and account synced.");
     } catch (err) {
       next(err);
     }
@@ -885,18 +1293,131 @@ export class AdminController {
         throw AppError.notFound("Partner application not found.");
       }
 
+      const normalizedStatus = status ? status.toLowerCase() : "approved";
       const enriched = {
         ...targetRecord,
         status: status || targetRecord.status || "APPROVED",
-        isPublished: isPublished !== undefined ? Boolean(isPublished) : true,
+        isPublished: isPublished !== undefined ? Boolean(isPublished) : normalizedStatus === "approved",
       };
       memoryPartnersStore.set(id, enriched);
-      if (isConnected && String(status || "").toUpperCase() === "APPROVED" && targetRecord?.userId) {
-        await RolesService.ensureUserRoleRecord(targetRecord.userId, "PARTNER", req.user?.id);
-        await RolesService.invalidateUserAuthCache(targetRecord.userId);
+      if (isConnected) {
+        const lifecycle = normalizedStatus === "approved" ? "approve" : normalizedStatus === "rejected" ? "reject" : "update";
+        await RolesService.syncDomainLifecycleToUserAccount({
+          userId: targetRecord?.userId,
+          email: targetRecord?.email,
+          name: targetRecord?.contactName,
+          roleName: "PARTNER",
+          lifecycle,
+          organization: targetRecord?.organizationName,
+          city: targetRecord?.city,
+          profileData: {
+            organizationType: targetRecord?.organizationType,
+            partnershipObjectives: targetRecord?.partnershipObjectives,
+          },
+          actorUserId: req.user?.id,
+          reviewNotes: adminNotes,
+          ipAddress: req.ip,
+        });
+        await AdminController.bumpPlatformCaches(targetRecord?.userId);
       }
 
       return sendSuccess(res, enriched, `Partner application updated to ${status}.`);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Edit partner proposal permanently and sync user account
+   */
+  static async updatePartner(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid partner UUID is required.");
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const existing = await db.select().from(partnerApplications).where(eq(partnerApplications.id, id)).limit(1);
+      if (existing.length === 0) throw AppError.notFound("Partner application not found.");
+      const cur = existing[0];
+
+      const b = req.body || {};
+      const nextStatus = b.status !== undefined ? String(b.status).toLowerCase() : cur.status;
+      const [updated] = await db
+        .update(partnerApplications)
+        .set({
+          organizationName: b.organizationName !== undefined ? String(b.organizationName).trim() || cur.organizationName : cur.organizationName,
+          organizationType: b.organizationType !== undefined ? String(b.organizationType).trim() || cur.organizationType : cur.organizationType,
+          websiteUrl: b.websiteUrl !== undefined ? b.websiteUrl : cur.websiteUrl,
+          contactName: b.contactName !== undefined ? String(b.contactName).trim() || cur.contactName : cur.contactName,
+          email: b.email !== undefined ? String(b.email).trim().toLowerCase() || cur.email : cur.email,
+          phone: b.phone !== undefined ? String(b.phone).trim() || cur.phone : cur.phone,
+          city: b.city !== undefined ? String(b.city).trim() || cur.city : cur.city,
+          description: b.description !== undefined ? String(b.description).trim() : cur.description,
+          partnershipObjectives: b.partnershipObjectives !== undefined ? String(b.partnershipObjectives).trim() : cur.partnershipObjectives,
+          proposedContribution: b.proposedContribution !== undefined ? String(b.proposedContribution).trim() : cur.proposedContribution,
+          isPublished: b.isPublished !== undefined ? Boolean(b.isPublished) : nextStatus === "approved" ? true : nextStatus === "rejected" ? false : cur.isPublished,
+          status: nextStatus,
+          adminNotes: b.adminNotes !== undefined ? b.adminNotes : cur.adminNotes,
+          updatedAt: new Date(),
+        })
+        .where(eq(partnerApplications.id, id))
+        .returning();
+
+      memoryPartnersStore.set(id, updated);
+
+      const lifecycle = nextStatus === "approved" ? "approve" : nextStatus === "rejected" ? "reject" : "update";
+      const linkedUserId = await RolesService.syncDomainLifecycleToUserAccount({
+        userId: updated.userId,
+        email: updated.email,
+        name: updated.contactName,
+        roleName: "PARTNER",
+        lifecycle,
+        organization: updated.organizationName,
+        city: updated.city,
+        profileData: {
+          organizationType: updated.organizationType,
+          partnershipObjectives: updated.partnershipObjectives,
+        },
+        actorUserId: req.user?.id,
+        reviewNotes: updated.adminNotes,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, updated, "Partner application updated and synced to user account.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Delete partner proposal permanently and sync PARTNER role on user account
+   */
+  static async deletePartner(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid partner UUID is required.");
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const [deleted] = await db.delete(partnerApplications).where(eq(partnerApplications.id, id)).returning();
+      if (!deleted) throw AppError.notFound("Partner application not found.");
+      memoryPartnersStore.delete(id);
+
+      const linkedUserId = await RolesService.syncDomainLifecycleToUserAccount({
+        userId: deleted.userId,
+        email: deleted.email,
+        name: deleted.contactName,
+        roleName: "PARTNER",
+        lifecycle: "delete",
+        organization: deleted.organizationName,
+        actorUserId: req.user?.id,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, { deleted: true, id }, "Partner application deleted and account synced.");
     } catch (err) {
       next(err);
     }
@@ -912,6 +1433,7 @@ export class AdminController {
         const list = await db
           .select({
             id: sponsorshipApplications.id,
+            userId: sponsorshipApplications.userId,
             companyName: sponsorshipApplications.companyName,
             contactName: sponsorshipApplications.contactName,
             email: sponsorshipApplications.email,
@@ -977,19 +1499,120 @@ export class AdminController {
         throw AppError.notFound("Sponsor application not found.");
       }
 
+      const effectiveStatus = String(reviewStatus || paymentStatus || status || targetRecord?.status || "").toLowerCase();
       const enriched = {
         ...targetRecord,
-        status: status || reviewStatus || "APPROVED",
+        status: effectiveStatus || "approved",
         reviewStatus: reviewStatus || status || "APPROVED",
-        paymentStatus: paymentStatus || "PAID",
+        paymentStatus: paymentStatus || targetRecord?.paymentStatus || "PAID",
       };
       memorySponsorsStore.set(id, enriched);
-      if (isConnected && String(reviewStatus || status || "").toUpperCase() === "APPROVED" && targetRecord?.userId) {
-        await RolesService.ensureUserRoleRecord(targetRecord.userId, "SPONSOR", req.user?.id);
-        await RolesService.invalidateUserAuthCache(targetRecord.userId);
+      if (isConnected) {
+        const lifecycle = ["approved", "paid"].includes(effectiveStatus) ? "approve" : effectiveStatus === "rejected" ? "reject" : "update";
+        await RolesService.syncDomainLifecycleToUserAccount({
+          userId: targetRecord?.userId,
+          email: targetRecord?.email,
+          name: targetRecord?.contactName,
+          roleName: "SPONSOR",
+          lifecycle,
+          organization: targetRecord?.companyName,
+          profileData: { tierName: targetRecord?.tierName, budgetUsd: targetRecord?.budgetUsd },
+          actorUserId: req.user?.id,
+          reviewNotes: adminNotes,
+          ipAddress: req.ip,
+        });
+        await AdminController.bumpPlatformCaches(targetRecord?.userId);
       }
 
       return sendSuccess(res, enriched, `Sponsor application updated.`);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Edit sponsorship application permanently and sync user account
+   */
+  static async updateSponsor(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid sponsor UUID is required.");
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const existing = await db.select().from(sponsorshipApplications).where(eq(sponsorshipApplications.id, id)).limit(1);
+      if (existing.length === 0) throw AppError.notFound("Sponsor application not found.");
+      const cur = existing[0];
+
+      const b = req.body || {};
+      const nextStatus = b.status !== undefined ? String(b.status).toLowerCase() : cur.status;
+      const [updated] = await db
+        .update(sponsorshipApplications)
+        .set({
+          companyName: b.companyName !== undefined ? String(b.companyName).trim() || cur.companyName : cur.companyName,
+          contactName: b.contactName !== undefined ? String(b.contactName).trim() || cur.contactName : cur.contactName,
+          email: b.email !== undefined ? String(b.email).trim().toLowerCase() || cur.email : cur.email,
+          phone: b.phone !== undefined ? String(b.phone).trim() || cur.phone : cur.phone,
+          tierName: b.tierName !== undefined ? String(b.tierName).trim() || cur.tierName : cur.tierName,
+          budgetUsd: b.budgetUsd !== undefined ? Number(b.budgetUsd) || 0 : cur.budgetUsd,
+          brandingAssetsUrl: b.brandingAssetsUrl !== undefined ? b.brandingAssetsUrl : cur.brandingAssetsUrl,
+          status: nextStatus,
+          adminNotes: b.adminNotes !== undefined ? b.adminNotes : cur.adminNotes,
+          updatedAt: new Date(),
+        })
+        .where(eq(sponsorshipApplications.id, id))
+        .returning();
+
+      memorySponsorsStore.set(id, updated);
+
+      const lifecycle = ["approved", "paid"].includes(nextStatus) ? "approve" : nextStatus === "rejected" ? "reject" : "update";
+      const linkedUserId = await RolesService.syncDomainLifecycleToUserAccount({
+        userId: updated.userId,
+        email: updated.email,
+        name: updated.contactName,
+        roleName: "SPONSOR",
+        lifecycle,
+        organization: updated.companyName,
+        profileData: { tierName: updated.tierName, budgetUsd: updated.budgetUsd },
+        actorUserId: req.user?.id,
+        reviewNotes: updated.adminNotes,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, updated, "Sponsor application updated and synced to user account.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Delete sponsorship application permanently and sync SPONSOR role on user account
+   */
+  static async deleteSponsor(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid sponsor UUID is required.");
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const [deleted] = await db.delete(sponsorshipApplications).where(eq(sponsorshipApplications.id, id)).returning();
+      if (!deleted) throw AppError.notFound("Sponsor application not found.");
+      memorySponsorsStore.delete(id);
+
+      const linkedUserId = await RolesService.syncDomainLifecycleToUserAccount({
+        userId: deleted.userId,
+        email: deleted.email,
+        name: deleted.contactName,
+        roleName: "SPONSOR",
+        lifecycle: "delete",
+        organization: deleted.companyName,
+        actorUserId: req.user?.id,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, { deleted: true, id }, "Sponsor application deleted and account synced.");
     } catch (err) {
       next(err);
     }
@@ -1058,18 +1681,131 @@ export class AdminController {
         throw AppError.notFound("Volunteer application not found.");
       }
 
+      const nextStatus = status ? status.toLowerCase() : "approved";
       const enriched = {
         ...targetRecord,
         status: status || "APPROVED",
-        assignedTrack: assignedTrack || assignedRole || "VIP Executive Lounge Protocol",
+        assignedTrack: assignedTrack || assignedRole || targetRecord?.assignedRole || "Event Coordination",
       };
       memoryVolunteersStore.set(id, enriched);
-      if (isConnected && String(status || "").toUpperCase() === "APPROVED" && targetRecord?.userId) {
-        await RolesService.ensureUserRoleRecord(targetRecord.userId, "VOLUNTEER", req.user?.id);
-        await RolesService.invalidateUserAuthCache(targetRecord.userId);
+      if (isConnected) {
+        const lifecycle = nextStatus === "approved" ? "approve" : nextStatus === "rejected" ? "reject" : "update";
+        await RolesService.syncDomainLifecycleToUserAccount({
+          userId: targetRecord?.userId,
+          email: targetRecord?.email,
+          name: targetRecord?.fullName,
+          roleName: "VOLUNTEER",
+          lifecycle,
+          city: targetRecord?.assignedCity || targetRecord?.preferredCity,
+          profileData: {
+            assignedRole: enriched.assignedRole || enriched.assignedTrack,
+            assignedShift: enriched.assignedShift,
+            skills: targetRecord?.skills,
+          },
+          actorUserId: req.user?.id,
+          reviewNotes: adminNotes,
+          ipAddress: req.ip,
+        });
+        await AdminController.bumpPlatformCaches(targetRecord?.userId);
       }
 
       return sendSuccess(res, enriched, `Volunteer assignment updated.`);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Edit volunteer application permanently and sync user account
+   */
+  static async updateVolunteer(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid volunteer UUID is required.");
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const existing = await db.select().from(volunteerApplications).where(eq(volunteerApplications.id, id)).limit(1);
+      if (existing.length === 0) throw AppError.notFound("Volunteer application not found.");
+      const cur = existing[0];
+
+      const b = req.body || {};
+      const nextStatus = b.status !== undefined ? String(b.status).toLowerCase() : cur.status;
+      const [updated] = await db
+        .update(volunteerApplications)
+        .set({
+          fullName: b.fullName !== undefined ? String(b.fullName).trim() || cur.fullName : cur.fullName,
+          email: b.email !== undefined ? String(b.email).trim().toLowerCase() || cur.email : cur.email,
+          phone: b.phone !== undefined ? String(b.phone).trim() || cur.phone : cur.phone,
+          cityOfResidence: b.cityOfResidence !== undefined ? String(b.cityOfResidence).trim() || cur.cityOfResidence : cur.cityOfResidence,
+          preferredCity: b.preferredCity !== undefined ? String(b.preferredCity).trim() || cur.preferredCity : cur.preferredCity,
+          assignedCity: b.assignedCity !== undefined ? b.assignedCity : cur.assignedCity,
+          assignedRole: b.assignedRole !== undefined ? b.assignedRole : cur.assignedRole,
+          assignedShift: b.assignedShift !== undefined ? b.assignedShift : cur.assignedShift,
+          availability: b.availability !== undefined ? String(b.availability).trim() || cur.availability : cur.availability,
+          skills: b.skills !== undefined ? String(b.skills).trim() || cur.skills : cur.skills,
+          attendanceStatus: b.attendanceStatus !== undefined ? String(b.attendanceStatus).trim() || cur.attendanceStatus : cur.attendanceStatus,
+          status: nextStatus,
+          adminNotes: b.adminNotes !== undefined ? b.adminNotes : cur.adminNotes,
+          updatedAt: new Date(),
+        })
+        .where(eq(volunteerApplications.id, id))
+        .returning();
+
+      memoryVolunteersStore.set(id, updated);
+
+      const lifecycle = nextStatus === "approved" ? "approve" : nextStatus === "rejected" ? "reject" : "update";
+      const linkedUserId = await RolesService.syncDomainLifecycleToUserAccount({
+        userId: updated.userId,
+        email: updated.email,
+        name: updated.fullName,
+        roleName: "VOLUNTEER",
+        lifecycle,
+        city: updated.assignedCity || updated.preferredCity,
+        profileData: {
+          assignedRole: updated.assignedRole,
+          assignedShift: updated.assignedShift,
+          skills: updated.skills,
+        },
+        actorUserId: req.user?.id,
+        reviewNotes: updated.adminNotes,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, updated, "Volunteer application updated and synced to user account.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Delete volunteer application permanently and sync VOLUNTEER role on user account
+   */
+  static async deleteVolunteer(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid volunteer UUID is required.");
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const [deleted] = await db.delete(volunteerApplications).where(eq(volunteerApplications.id, id)).returning();
+      if (!deleted) throw AppError.notFound("Volunteer application not found.");
+      memoryVolunteersStore.delete(id);
+
+      const linkedUserId = await RolesService.syncDomainLifecycleToUserAccount({
+        userId: deleted.userId,
+        email: deleted.email,
+        name: deleted.fullName,
+        roleName: "VOLUNTEER",
+        lifecycle: "delete",
+        city: deleted.preferredCity,
+        actorUserId: req.user?.id,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, { deleted: true, id }, "Volunteer application deleted and account synced.");
     } catch (err) {
       next(err);
     }
@@ -1137,6 +1873,7 @@ export class AdminController {
         throw AppError.notFound("Project submission not found.");
       }
 
+      const normalizedStatus = status ? status.toLowerCase() : "approved";
       const enriched = {
         ...targetRecord,
         score: finalScore,
@@ -1145,12 +1882,128 @@ export class AdminController {
         feedbackNotes: finalNotes,
       };
       memoryProjectsStore.set(id, enriched);
-      if (isConnected && ["APPROVED", "ACCEPTED", "SHORTLISTED"].includes(String(status || "").toUpperCase()) && targetRecord?.userId) {
-        await RolesService.ensureUserRoleRecord(targetRecord.userId, "FOUNDER", req.user?.id);
-        await RolesService.invalidateUserAuthCache(targetRecord.userId);
+      if (isConnected) {
+        const lifecycle = ["approved", "accepted", "shortlisted"].includes(normalizedStatus)
+          ? "approve"
+          : normalizedStatus === "rejected"
+            ? "reject"
+            : "update";
+        await RolesService.syncDomainLifecycleToUserAccount({
+          userId: targetRecord?.userId,
+          email: targetRecord?.founderEmail,
+          name: targetRecord?.founderName,
+          roleName: "FOUNDER",
+          lifecycle,
+          organization: targetRecord?.companyName || targetRecord?.projectName,
+          city: targetRecord?.city,
+          profileData: { projectName: targetRecord?.projectName, industry: targetRecord?.industry, score: finalScore },
+          actorUserId: req.user?.id,
+          reviewNotes: finalNotes,
+          ipAddress: req.ip,
+        });
+        await AdminController.bumpPlatformCaches(targetRecord?.userId);
       }
 
       return sendSuccess(res, enriched, `Project evaluation updated.`);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Edit project pitch submission permanently and sync user account
+   */
+  static async updateProject(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid project UUID is required.");
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const existing = await db.select().from(projectSubmissions).where(eq(projectSubmissions.id, id)).limit(1);
+      if (existing.length === 0) throw AppError.notFound("Project submission not found.");
+      const cur = existing[0];
+
+      const b = req.body || {};
+      const nextStatus = b.status !== undefined ? String(b.status).toLowerCase() : cur.status;
+      const nextScore = b.score !== undefined ? Number(b.score) : cur.score;
+      const [updated] = await db
+        .update(projectSubmissions)
+        .set({
+          projectName: b.projectName !== undefined ? String(b.projectName).trim() || cur.projectName : cur.projectName,
+          founderName: b.founderName !== undefined ? String(b.founderName).trim() || cur.founderName : cur.founderName,
+          founderEmail: b.founderEmail !== undefined ? String(b.founderEmail).trim().toLowerCase() || cur.founderEmail : cur.founderEmail,
+          founderPhone: b.founderPhone !== undefined ? String(b.founderPhone).trim() || cur.founderPhone : cur.founderPhone,
+          companyName: b.companyName !== undefined ? String(b.companyName).trim() : cur.companyName,
+          industry: b.industry !== undefined ? String(b.industry).trim() || cur.industry : cur.industry,
+          city: b.city !== undefined ? String(b.city).trim() || cur.city : cur.city,
+          developmentStage: b.developmentStage !== undefined ? String(b.developmentStage).trim() || cur.developmentStage : cur.developmentStage,
+          financingPreference: b.financingPreference !== undefined ? String(b.financingPreference).trim() || cur.financingPreference : cur.financingPreference,
+          investmentRequestedUsd: b.investmentRequestedUsd !== undefined ? Math.max(0, Number(b.investmentRequestedUsd) || 0) : cur.investmentRequestedUsd,
+          businessDescription: b.businessDescription !== undefined ? String(b.businessDescription).trim() : cur.businessDescription,
+          score: nextScore !== null && !Number.isNaN(nextScore) ? nextScore : cur.score,
+          status: nextStatus,
+          evaluatorNotes: b.evaluatorNotes !== undefined ? b.evaluatorNotes : cur.evaluatorNotes,
+          updatedAt: new Date(),
+        })
+        .where(eq(projectSubmissions.id, id))
+        .returning();
+
+      memoryProjectsStore.set(id, updated);
+
+      const lifecycle = ["approved", "accepted", "shortlisted"].includes(nextStatus)
+        ? "approve"
+        : nextStatus === "rejected"
+          ? "reject"
+          : "update";
+      const linkedUserId = await RolesService.syncDomainLifecycleToUserAccount({
+        userId: updated.userId,
+        email: updated.founderEmail,
+        name: updated.founderName,
+        roleName: "FOUNDER",
+        lifecycle,
+        organization: updated.companyName || updated.projectName,
+        city: updated.city,
+        profileData: { projectName: updated.projectName, industry: updated.industry, score: updated.score },
+        actorUserId: req.user?.id,
+        reviewNotes: updated.evaluatorNotes,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, updated, "Project submission updated and synced to user account.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Delete project submission permanently and sync FOUNDER role on user account
+   */
+  static async deleteProject(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid project UUID is required.");
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const [deleted] = await db.delete(projectSubmissions).where(eq(projectSubmissions.id, id)).returning();
+      if (!deleted) throw AppError.notFound("Project submission not found.");
+      memoryProjectsStore.delete(id);
+
+      const linkedUserId = await RolesService.syncDomainLifecycleToUserAccount({
+        userId: deleted.userId,
+        email: deleted.founderEmail,
+        name: deleted.founderName,
+        roleName: "FOUNDER",
+        lifecycle: "delete",
+        organization: deleted.companyName || deleted.projectName,
+        actorUserId: req.user?.id,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, { deleted: true, id }, "Project submission deleted and account synced.");
     } catch (err) {
       next(err);
     }
@@ -1225,7 +2078,202 @@ export class AdminController {
         ipAddress: req.ip,
       });
 
+      await AdminController.bumpPlatformCaches(updated?.userId);
       return sendSuccess(res, updated, `Role application ${decision}.`);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Edit a role application directly and synchronize roles, role_profiles & auth cache on user account
+   */
+  static async updateRoleApplication(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (!req.user || !isSingleAdminEmail(req.user.email)) {
+        throw AppError.forbidden("Only the designated HBS Platform Administrator can edit role applications.");
+      }
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid role application UUID is required.");
+
+      const existingRows = await db.select().from(roleApplications).where(eq(roleApplications.id, id)).limit(1);
+      if (existingRows.length === 0) throw AppError.notFound("Role application not found.");
+      const cur = existingRows[0];
+
+      const { requestedRole, organization, city, status, reviewNotes } = req.body || {};
+      const nextRole = requestedRole ? String(requestedRole).trim().toUpperCase() : cur.requestedRole.toUpperCase();
+      if (nextRole === "ADMIN" || nextRole === "SUPER_ADMIN") {
+        throw AppError.forbidden("ADMIN role cannot be assigned through role applications.");
+      }
+      const nextStatus = status ? String(status).trim().toLowerCase() : cur.status.toLowerCase();
+      if (!["pending", "under_review", "approved", "rejected", "withdrawn"].includes(nextStatus)) {
+        throw AppError.badRequest("Invalid role application status.");
+      }
+
+      const [updated] = await db
+        .update(roleApplications)
+        .set({
+          requestedRole: nextRole,
+          organization: organization !== undefined ? (String(organization).trim() || null) : cur.organization,
+          city: city !== undefined ? (String(city).trim() || null) : cur.city,
+          status: nextStatus,
+          reviewNotes: reviewNotes !== undefined ? reviewNotes : cur.reviewNotes,
+          reviewerId: req.user.id,
+          reviewedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(roleApplications.id, id))
+        .returning();
+
+      const oldRole = cur.requestedRole.toUpperCase();
+      const wasApproved = cur.status.toLowerCase() === "approved";
+
+      // Revoke old role if it was approved and either status left approved or role changed
+      if (wasApproved && (nextStatus !== "approved" || oldRole !== nextRole) && oldRole !== "VISITOR") {
+        const otherApproved = await db
+          .select({ id: roleApplications.id })
+          .from(roleApplications)
+          .where(
+            and(
+              eq(roleApplications.userId, cur.userId),
+              eq(roleApplications.requestedRole, oldRole),
+              eq(roleApplications.status, "approved"),
+              ne(roleApplications.id, id),
+            ),
+          )
+          .limit(1);
+        if (otherApproved.length === 0) {
+          const oldRoleRows = await db.select({ id: roles.id }).from(roles).where(eq(roles.name, oldRole)).limit(1);
+          if (oldRoleRows.length > 0) {
+            await db.delete(userRoles).where(and(eq(userRoles.userId, cur.userId), eq(userRoles.roleId, oldRoleRows[0].id)));
+          }
+          await db
+            .update(roleProfiles)
+            .set({ verificationStatus: nextStatus === "rejected" ? "rejected" : "inactive", isPublic: false, updatedAt: new Date() })
+            .where(and(eq(roleProfiles.userId, cur.userId), eq(roleProfiles.roleName, oldRole)));
+          const uRows = await db.select({ role: users.role }).from(users).where(eq(users.id, cur.userId)).limit(1);
+          if (uRows[0]?.role?.toUpperCase() === oldRole) {
+            await db.update(users).set({ role: "VISITOR", updatedAt: new Date() }).where(eq(users.id, cur.userId));
+          }
+        }
+      }
+
+      if (nextStatus === "approved") {
+        await RolesService.ensureUserRoleRecord(cur.userId, nextRole, req.user.id);
+        await db
+          .insert(roleProfiles)
+          .values({
+            userId: cur.userId,
+            roleName: nextRole,
+            profileData: {
+              organization: updated.organization,
+              city: updated.city,
+              ...(updated.applicationData || {}),
+            },
+            isPublic: ["SPEAKER", "EXHIBITOR", "PARTNER", "SPONSOR", "INVESTOR"].includes(nextRole),
+            verificationStatus: "active",
+          })
+          .onConflictDoUpdate({
+            target: [roleProfiles.userId, roleProfiles.roleName],
+            set: {
+              profileData: {
+                organization: updated.organization,
+                city: updated.city,
+                ...(updated.applicationData || {}),
+              },
+              verificationStatus: "active",
+              updatedAt: new Date(),
+            },
+          });
+      }
+
+      await Promise.all([
+        AdminController.bumpPlatformCaches(cur.userId),
+        RolesService.recordAudit({
+          actorUserId: req.user.id,
+          targetUserId: cur.userId,
+          roleName: nextRole,
+          action: "ROLE_APPLICATION_EDITED",
+          applicationId: id,
+          details: { status: nextStatus, organization: updated.organization, city: updated.city },
+          ipAddress: req.ip,
+        }),
+        RolesService.notifyUser(
+          cur.userId,
+          "Role Application Updated",
+          `Your ${nextRole} application details and status (${nextStatus}) were updated by an administrator.`,
+          "info",
+          "/dashboard/visitor",
+        ),
+      ]);
+
+      return sendSuccess(res, updated, "Role application updated and account synced.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Delete a role application and automatically sync/revoke role on user account if needed
+   */
+  static async deleteRoleApplication(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (!req.user || !isSingleAdminEmail(req.user.email)) {
+        throw AppError.forbidden("Only the designated HBS Platform Administrator can delete role applications.");
+      }
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid role application UUID is required.");
+
+      const [deleted] = await db.delete(roleApplications).where(eq(roleApplications.id, id)).returning();
+      if (!deleted) throw AppError.notFound("Role application not found.");
+
+      const upperRole = deleted.requestedRole.toUpperCase();
+      if (deleted.status.toLowerCase() === "approved" && upperRole !== "VISITOR" && upperRole !== "ADMIN") {
+        const otherApproved = await db
+          .select({ id: roleApplications.id })
+          .from(roleApplications)
+          .where(
+            and(
+              eq(roleApplications.userId, deleted.userId),
+              eq(roleApplications.requestedRole, upperRole),
+              eq(roleApplications.status, "approved"),
+            ),
+          )
+          .limit(1);
+
+        if (otherApproved.length === 0) {
+          const rRows = await db.select({ id: roles.id }).from(roles).where(eq(roles.name, upperRole)).limit(1);
+          if (rRows.length > 0) {
+            await db.delete(userRoles).where(and(eq(userRoles.userId, deleted.userId), eq(userRoles.roleId, rRows[0].id)));
+          }
+          await db.delete(roleProfiles).where(and(eq(roleProfiles.userId, deleted.userId), eq(roleProfiles.roleName, upperRole)));
+          const uRows = await db.select({ role: users.role }).from(users).where(eq(users.id, deleted.userId)).limit(1);
+          if (uRows[0]?.role?.toUpperCase() === upperRole) {
+            await db.update(users).set({ role: "VISITOR", updatedAt: new Date() }).where(eq(users.id, deleted.userId));
+          }
+        }
+      }
+
+      await Promise.all([
+        AdminController.bumpPlatformCaches(deleted.userId),
+        RolesService.recordAudit({
+          actorUserId: req.user.id,
+          targetUserId: deleted.userId,
+          roleName: upperRole,
+          action: "ROLE_APPLICATION_DELETED",
+          details: { organization: deleted.organization },
+          ipAddress: req.ip,
+        }),
+        RolesService.notifyUser(
+          deleted.userId,
+          "Role Application Removed",
+          `Your ${upperRole} role application record was removed by an administrator.`,
+          "alert",
+          "/dashboard/visitor",
+        ),
+      ]);
+
+      return sendSuccess(res, { deleted: true, id }, "Role application deleted and account synced.");
     } catch (err) {
       next(err);
     }
@@ -1353,6 +2401,230 @@ export class AdminController {
       ]);
 
       return sendSuccess(res, { userId, status }, `User account status set to ${status}.`);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Edit participant / user profile, status, primary role, and multi-role assignments with instant account sync
+   */
+  static async updateUser(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (!req.user || !isSingleAdminEmail(req.user.email)) {
+        throw AppError.forbidden("Only the designated HBS Platform Administrator can edit participant accounts.");
+      }
+      const userId = String(req.params.userId || "").trim();
+      if (!userId) throw AppError.badRequest("Valid userId is required.");
+
+      const existingRows = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (existingRows.length === 0) throw AppError.notFound("User account not found.");
+      const cur = existingRows[0];
+
+      const isTargetAdmin = isSingleAdminEmail(cur.email);
+      const { name, email, phone, status, role, roles: nextRolesInput } = req.body || {};
+
+      const nextName = name !== undefined ? String(name).trim() || cur.name : cur.name;
+      const nextEmail = email !== undefined ? String(email).trim().toLowerCase() || cur.email : cur.email;
+      const nextPhone = phone !== undefined ? (String(phone).trim() || null) : cur.phone;
+
+      if (isTargetAdmin && nextEmail !== cur.email.toLowerCase()) {
+        throw AppError.forbidden("The designated Single Admin email cannot be modified.");
+      }
+
+      if (nextEmail !== cur.email.toLowerCase()) {
+        const dup = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(and(sql`LOWER(${users.email}) = ${nextEmail}`, ne(users.id, userId)))
+          .limit(1);
+        if (dup.length > 0) throw AppError.conflict("Another account already uses this email address.");
+      }
+
+      const nextStatus = status !== undefined ? String(status).toLowerCase() : cur.status;
+      if (!["active", "suspended"].includes(nextStatus)) {
+        throw AppError.badRequest("status must be 'active' or 'suspended'.");
+      }
+      if (isTargetAdmin && nextStatus === "suspended") {
+        throw AppError.forbidden("The designated Platform Administrator account cannot be suspended.");
+      }
+
+      let targetRolesList: string[] | null = null;
+      if (Array.isArray(nextRolesInput)) {
+        const cleaned = Array.from(
+          new Set(
+            nextRolesInput
+              .map((r: any) => String(r || "").trim().toUpperCase())
+              .filter((r) => Boolean(r) && !["ADMIN", "SUPER_ADMIN"].includes(r)),
+          ),
+        );
+        if (!cleaned.includes("VISITOR") && !isTargetAdmin) cleaned.unshift("VISITOR");
+        if (isTargetAdmin) {
+          targetRolesList = ["ADMIN", ...cleaned.filter((r) => r !== "ADMIN")];
+        } else {
+          if (nextRolesInput.some((r: any) => ["ADMIN", "SUPER_ADMIN"].includes(String(r || "").toUpperCase()))) {
+            throw AppError.forbidden("ADMIN role cannot be granted to any other account.");
+          }
+          targetRolesList = cleaned;
+        }
+      }
+
+      let nextPrimaryRole = role !== undefined ? String(role).trim().toUpperCase() : cur.role.toUpperCase();
+      if (!isTargetAdmin && ["ADMIN", "SUPER_ADMIN"].includes(nextPrimaryRole)) {
+        throw AppError.forbidden("ADMIN role cannot be assigned to another user.");
+      }
+      if (isTargetAdmin) nextPrimaryRole = "ADMIN";
+
+      if (targetRolesList) {
+        if (!targetRolesList.includes(nextPrimaryRole)) {
+          nextPrimaryRole = isTargetAdmin ? "ADMIN" : targetRolesList[0] || "VISITOR";
+        }
+        // Reconcile user_roles table
+        const existingRoleRows = await db
+          .select({ roleId: userRoles.roleId, roleName: roles.name })
+          .from(userRoles)
+          .innerJoin(roles, eq(userRoles.roleId, roles.id))
+          .where(eq(userRoles.userId, userId));
+        const currentRoleNames = new Set(existingRoleRows.map((r) => r.roleName.toUpperCase()));
+
+        for (const rName of targetRolesList) {
+          if (!currentRoleNames.has(rName)) {
+            await RolesService.ensureUserRoleRecord(userId, rName, req.user.id);
+            await db
+              .insert(roleProfiles)
+              .values({ userId, roleName: rName, profileData: {}, verificationStatus: "active" })
+              .onConflictDoNothing();
+          }
+        }
+        for (const row of existingRoleRows) {
+          const upper = row.roleName.toUpperCase();
+          if (upper !== "VISITOR" && upper !== "ADMIN" && !targetRolesList.includes(upper)) {
+            await db.delete(userRoles).where(and(eq(userRoles.userId, userId), eq(userRoles.roleId, row.roleId)));
+          }
+        }
+      } else if (nextPrimaryRole && nextPrimaryRole !== "VISITOR" && nextPrimaryRole !== "ADMIN") {
+        await RolesService.ensureUserRoleRecord(userId, nextPrimaryRole, req.user.id);
+      }
+
+      const [updatedUser] = await db
+        .update(users)
+        .set({
+          name: nextName,
+          email: nextEmail,
+          phone: nextPhone,
+          status: nextStatus,
+          role: nextPrimaryRole,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, userId))
+        .returning({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          phone: users.phone,
+          role: users.role,
+          status: users.status,
+          createdAt: users.createdAt,
+        });
+
+      // Keep role_applications applicant identity synced with user account
+      if (nextName !== cur.name || nextEmail !== cur.email) {
+        await db
+          .update(roleApplications)
+          .set({ applicantName: nextName, applicantEmail: nextEmail, updatedAt: new Date() })
+          .where(eq(roleApplications.userId, userId));
+      }
+
+      // Sync freshly resolved roles from DB
+      await AdminController.bumpPlatformCaches(userId);
+      const resolvedAuth = await RolesService.resolveUserAuthFromDb(userId);
+
+      await Promise.all([
+        RolesService.recordAudit({
+          actorUserId: req.user.id,
+          targetUserId: userId,
+          roleName: updatedUser.role,
+          action: "USER_ACCOUNT_UPDATED",
+          details: { name: nextName, email: nextEmail, status: nextStatus, roles: resolvedAuth?.roles || [updatedUser.role] },
+          ipAddress: req.ip,
+        }),
+        RolesService.notifyUser(
+          userId,
+          "Account Profile Updated",
+          "Your HBS account profile and role permissions were updated by an administrator.",
+          "info",
+          "/dashboard/visitor",
+        ),
+      ]);
+
+      return sendSuccess(
+        res,
+        {
+          ...updatedUser,
+          roles: resolvedAuth?.roles || [updatedUser.role],
+        },
+        "Participant account updated and synced.",
+      );
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Permanently delete a participant / user account and clean all dependent records + active sessions
+   */
+  static async deleteUser(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (!req.user || !isSingleAdminEmail(req.user.email)) {
+        throw AppError.forbidden("Only the designated HBS Platform Administrator can delete user accounts.");
+      }
+      const userId = String(req.params.userId || "").trim();
+      if (!userId) throw AppError.badRequest("Valid userId is required.");
+
+      const existing = await db.select({ id: users.id, email: users.email, name: users.name }).from(users).where(eq(users.id, userId)).limit(1);
+      if (existing.length === 0) throw AppError.notFound("User account not found.");
+      const target = existing[0];
+
+      if (isSingleAdminEmail(target.email)) {
+        throw AppError.forbidden("The designated Single Admin account cannot be deleted.");
+      }
+
+      // Clean all FK & child references in safe order inside PostgreSQL CTEs
+      await pool.query(
+        `WITH
+          null_docs AS (UPDATE public.exhibitor_documents SET reviewed_by = NULL WHERE reviewed_by = $1),
+          null_bhist AS (UPDATE public.booth_reservation_history SET actor_id = NULL WHERE actor_id = $1),
+          null_tix_staff AS (UPDATE public.tickets SET redeemed_by_staff_id = NULL WHERE redeemed_by_staff_id = $1),
+          null_scans_staff AS (UPDATE public.ticket_scans SET scanned_by_staff_id = NULL WHERE scanned_by_staff_id = $1),
+          null_refunds_staff AS (UPDATE public.refunds SET processed_by_user_id = NULL WHERE processed_by_user_id = $1),
+          null_audit AS (UPDATE public.audit_logs SET user_id = NULL WHERE user_id = $1),
+          del_org_bhist AS (DELETE FROM public.booth_reservation_history WHERE reservation_id IN (SELECT id FROM public.booth_reservations WHERE user_id = $1 OR organization_id IN (SELECT id FROM public.organizations WHERE owner_id = $1))),
+          del_bres AS (DELETE FROM public.booth_reservations WHERE user_id = $1 OR organization_id IN (SELECT id FROM public.organizations WHERE owner_id = $1)),
+          del_exp AS (DELETE FROM public.experience_bookings WHERE user_id = $1),
+          del_b2b AS (DELETE FROM public.b2b_meetings WHERE requester_user_id = $1 OR target_user_id = $1),
+          del_scans AS (DELETE FROM public.ticket_scans WHERE ticket_id IN (SELECT id FROM public.tickets WHERE user_id = $1)),
+          del_tix AS (DELETE FROM public.tickets WHERE user_id = $1),
+          del_inv AS (DELETE FROM public.invoices WHERE user_id = $1),
+          del_spk AS (UPDATE public.speaker_applications SET user_id = NULL WHERE user_id = $1),
+          del_prt AS (UPDATE public.partner_applications SET user_id = NULL WHERE user_id = $1),
+          del_spn AS (UPDATE public.sponsorship_applications SET user_id = NULL WHERE user_id = $1),
+          del_vol AS (UPDATE public.volunteer_applications SET user_id = NULL WHERE user_id = $1),
+          del_prj AS (UPDATE public.project_submissions SET user_id = NULL WHERE user_id = $1),
+          del_yth AS (UPDATE public.youth_applications SET user_id = NULL WHERE user_id = $1),
+          del_com AS (UPDATE public.community_submissions SET user_id = NULL WHERE user_id = $1)
+        DELETE FROM public.users WHERE id = $1`,
+        [userId],
+      );
+
+      // Immediately revoke active tokens & purge all server caches
+      await Promise.all([
+        redisClient.set(`auth:deleted:${userId}`, "1", "EX", 86400 * 7),
+        AdminController.bumpPlatformCaches(userId),
+      ]).catch(() => {});
+
+      memoryUserStore.delete(target.email.toLowerCase());
+
+      return sendSuccess(res, { deleted: true, userId, email: target.email }, "Participant account deleted permanently.");
     } catch (err) {
       next(err);
     }

@@ -10,8 +10,165 @@ import {
   Award,
   Briefcase,
   RefreshCw,
+  Pencil,
+  Trash2,
+  AlertTriangle,
+  X,
 } from "lucide-react";
 import { ApiService } from "../services/api.service";
+
+const ASSIGNABLE_ROLE_CODES = [
+  "VISITOR",
+  "EXHIBITOR",
+  "SPEAKER",
+  "FOUNDER",
+  "INVESTOR",
+  "PARTNER",
+  "SPONSOR",
+  "VOLUNTEER",
+  "B2B_PARTICIPANT",
+  "YOUTH",
+  "COMMUNITY_REP",
+  "MEDIA",
+] as const;
+
+export function ConfirmActionModal({
+  open,
+  title,
+  message,
+  detail,
+  danger = false,
+  confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
+  busy = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  message: string;
+  detail?: string;
+  danger?: boolean;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  busy?: boolean;
+  onConfirm: () => void | Promise<void>;
+  onCancel: () => void;
+}) {
+  if (!open) return null;
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(10, 17, 40, 0.65)",
+        backdropFilter: "blur(4px)",
+        zIndex: 1300,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}
+      onClick={() => !busy && onCancel()}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        style={{
+          background: "#fff",
+          borderRadius: 16,
+          padding: 26,
+          maxWidth: 460,
+          width: "100%",
+          boxShadow: "0 24px 60px rgba(0,0,0,0.28)",
+          border: danger ? "1px solid #fad2cf" : "1px solid #eae5db",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
+          <div
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: "50%",
+              background: danger ? "#fce8e6" : "#fef7e0",
+              color: danger ? "#c5221f" : "#b06000",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <AlertTriangle size={20} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.06em",
+                color: danger ? "#c5221f" : "var(--crimson)",
+              }}
+            >
+              Confirmation Required
+            </span>
+            <h4 style={{ margin: "2px 0 0", fontSize: 18, color: "var(--midnight)" }}>{title}</h4>
+          </div>
+        </div>
+
+        <p style={{ margin: "0 0 10px", fontSize: 14, color: "#333", lineHeight: 1.5 }}>{message}</p>
+        {detail && (
+          <div
+            style={{
+              background: danger ? "#fff5f5" : "#faf8f5",
+              border: danger ? "1px solid #fad2cf" : "1px solid #eae5db",
+              borderRadius: 10,
+              padding: "10px 12px",
+              fontSize: 12.5,
+              color: "#555",
+              marginBottom: 16,
+              lineHeight: 1.45,
+            }}
+          >
+            {detail}
+          </div>
+        )}
+
+        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
+          <button
+            type="button"
+            className="button small outline"
+            disabled={busy}
+            onClick={onCancel}
+            style={{ minWidth: 96, justifyContent: "center" }}
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onConfirm}
+            style={{
+              minWidth: 128,
+              padding: "9px 18px",
+              borderRadius: 10,
+              border: "none",
+              background: danger ? "#c5221f" : "var(--crimson)",
+              color: "#fff",
+              fontWeight: 700,
+              fontSize: 13,
+              cursor: busy ? "wait" : "pointer",
+              opacity: busy ? 0.7 : 1,
+            }}
+          >
+            {busy ? "Processing…" : confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function SkeletonMetricGrid({ cards = 4 }: { cards?: number }) {
   return (
@@ -83,6 +240,13 @@ export function RoleApplicationsHub({
 
   useEffect(() => {
     loadRolesData(false);
+    const onSync = () => loadRolesData(true);
+    window.addEventListener("hbs:admin-data-mutated", onSync);
+    window.addEventListener("focus", onSync);
+    return () => {
+      window.removeEventListener("hbs:admin-data-mutated", onSync);
+      window.removeEventListener("focus", onSync);
+    };
   }, []);
 
   if (loading && !data) {
@@ -680,6 +844,17 @@ export function AdminRoleGovernancePanel({
   const [searchQuery, setSearchQuery] = useState("");
   const [grantModalUser, setGrantModalUser] = useState<any>(null);
   const [grantRoleName, setGrantRoleName] = useState("SPEAKER");
+  const [editApp, setEditApp] = useState<any>(null);
+  const [editUser, setEditUser] = useState<any>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    detail?: string;
+    danger?: boolean;
+    confirmLabel?: string;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -705,48 +880,202 @@ export function AdminRoleGovernancePanel({
     load();
   }, [mode, statusFilter]);
 
-  const handleDecision = async (id: string, decision: "approved" | "rejected" | "under_review") => {
+  useEffect(() => {
+    const onMutated = () => {
+      load();
+    };
+    window.addEventListener("hbs:admin-data-mutated", onMutated);
+    return () => window.removeEventListener("hbs:admin-data-mutated", onMutated);
+  }, [mode, statusFilter]);
+
+  const executeConfirmed = async () => {
+    if (!confirmState) return;
+    setConfirmBusy(true);
     try {
-      await ApiService.decideAdminRoleApplication(id, decision);
-      notify(`Role application ${decision}.`);
-      await load();
-    } catch (err: any) {
-      notify(err.message || "Action failed.", "error");
+      await confirmState.action();
+      setConfirmState(null);
+      window.dispatchEvent(new CustomEvent("hbs:admin-data-mutated"));
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
-  const handleRevoke = async (userId: string, roleName: string) => {
-    try {
-      await ApiService.revokeAdminUserRole(userId, roleName, "Revoked by Admin");
-      notify(`Revoked ${formatRoleLabel(roleName)}.`);
-      await load();
-    } catch (err: any) {
-      notify(err.message || "Failed to revoke role.", "error");
-    }
+  const handleDecision = (app: any, decision: "approved" | "rejected" | "under_review") => {
+    setConfirmState({
+      title: decision === "rejected" ? "Reject Role Application?" : "Confirm Role Status Change",
+      message: `Set ${app.applicantName}'s request for ${formatRoleLabel(app.requestedRole)} to "${decision.replace(/_/g, " ")}"?`,
+      detail: "This updates Supabase permanently and automatically synchronizes role access on the user's account.",
+      danger: decision === "rejected",
+      confirmLabel: decision === "approved" ? "Confirm Approve" : decision === "rejected" ? "Confirm Reject" : "Confirm Update",
+      action: async () => {
+        try {
+          await ApiService.decideAdminRoleApplication(app.id, decision);
+          notify(`Role application ${decision}.`);
+          await load();
+        } catch (err: any) {
+          notify(err.message || "Action failed.", "error");
+        }
+      },
+    });
   };
 
-  const handleToggleUserStatus = async (u: any) => {
+  const handleDeleteRoleApplication = (app: any) => {
+    setConfirmState({
+      title: "Delete Role Application Permanently?",
+      message: `Delete ${app.applicantName}'s role application for ${formatRoleLabel(app.requestedRole)}?`,
+      detail: "This permanently removes the application record from Supabase and revokes that role from the user's account if it was granted by this application.",
+      danger: true,
+      confirmLabel: "Delete Permanently",
+      action: async () => {
+        try {
+          await ApiService.deleteAdminRoleApplication(app.id);
+          notify("Role application deleted and account synced.");
+          await load();
+        } catch (err: any) {
+          notify(err.message || "Failed to delete role application.", "error");
+        }
+      },
+    });
+  };
+
+  const handleSaveEditApp = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editApp) return;
+    const snapshot = { ...editApp };
+    setConfirmState({
+      title: "Confirm Role Application Changes",
+      message: `Save changes for ${snapshot.applicantName} (${formatRoleLabel(snapshot.requestedRole)})?`,
+      detail: "Saving will permanently update the database and synchronize the linked user's roles, profile, and dashboard access.",
+      confirmLabel: "Confirm & Save",
+      action: async () => {
+        try {
+          await ApiService.updateAdminRoleApplication(snapshot.id, {
+            requestedRole: snapshot.requestedRole,
+            organization: snapshot.organization,
+            city: snapshot.city,
+            status: snapshot.status,
+            reviewNotes: snapshot.reviewNotes,
+          });
+          notify("Role application updated and account synced.");
+          setEditApp(null);
+          await load();
+        } catch (err: any) {
+          notify(err.message || "Failed to update role application.", "error");
+        }
+      },
+    });
+  };
+
+  const handleRevoke = (userId: string, roleName: string, userEmail?: string) => {
+    setConfirmState({
+      title: "Revoke User Role?",
+      message: `Revoke ${formatRoleLabel(roleName)} from ${userEmail || "this user"}?`,
+      detail: "The user will lose access to this role's workspace immediately and their dashboard will stay synced.",
+      danger: true,
+      confirmLabel: "Confirm Revoke",
+      action: async () => {
+        try {
+          await ApiService.revokeAdminUserRole(userId, roleName, "Revoked by Admin");
+          notify(`Revoked ${formatRoleLabel(roleName)}.`);
+          await load();
+        } catch (err: any) {
+          notify(err.message || "Failed to revoke role.", "error");
+        }
+      },
+    });
+  };
+
+  const handleToggleUserStatus = (u: any) => {
     const nextStatus = u.status === "suspended" ? "active" : "suspended";
-    try {
-      await ApiService.updateAdminUserStatus(u.id, nextStatus);
-      notify(`User account ${nextStatus}.`);
-      await load();
-    } catch (err: any) {
-      notify(err.message || "Failed to update account status.", "error");
-    }
+    setConfirmState({
+      title: nextStatus === "suspended" ? "Suspend User Account?" : "Activate User Account?",
+      message: `${nextStatus === "suspended" ? "Suspend" : "Activate"} ${u.name} (${u.email})?`,
+      detail: nextStatus === "suspended"
+        ? "Suspended users are immediately blocked from signing in or accessing protected dashboards."
+        : "Activated users regain full access to their approved workspaces.",
+      danger: nextStatus === "suspended",
+      confirmLabel: nextStatus === "suspended" ? "Confirm Suspend" : "Confirm Activate",
+      action: async () => {
+        try {
+          await ApiService.updateAdminUserStatus(u.id, nextStatus);
+          notify(`User account ${nextStatus}.`);
+          await load();
+        } catch (err: any) {
+          notify(err.message || "Failed to update account status.", "error");
+        }
+      },
+    });
   };
 
-  const handleGrantSubmit = async (e: React.FormEvent) => {
+  const handleSaveEditUser = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editUser) return;
+    const snapshot = { ...editUser };
+    setConfirmState({
+      title: "Confirm Account & Role Sync Changes",
+      message: `Save account updates for ${snapshot.name} (${snapshot.email})?`,
+      detail: "Updates name, email, phone, status, and assigned roles directly in Supabase and syncs the user's live session & dashboards.",
+      confirmLabel: "Confirm & Save",
+      action: async () => {
+        try {
+          await ApiService.updateAdminUser(snapshot.id, {
+            name: snapshot.name,
+            email: snapshot.email,
+            phone: snapshot.phone,
+            status: snapshot.status,
+            role: snapshot.role,
+            roles: snapshot.roles,
+          });
+          notify("Participant account updated and synced.");
+          setEditUser(null);
+          await load();
+        } catch (err: any) {
+          notify(err.message || "Failed to update user account.", "error");
+        }
+      },
+    });
+  };
+
+  const handleDeleteUser = (u: any) => {
+    setConfirmState({
+      title: "Delete User Account Permanently?",
+      message: `Permanently delete ${u.name} (${u.email}) from HBS?`,
+      detail: "This removes their user account, sessions, roles, organizations, and access tokens permanently from Supabase. This cannot be undone.",
+      danger: true,
+      confirmLabel: "Delete Account",
+      action: async () => {
+        try {
+          await ApiService.deleteAdminUser(u.id);
+          notify("Participant account deleted permanently.");
+          await load();
+        } catch (err: any) {
+          notify(err.message || "Failed to delete user account.", "error");
+        }
+      },
+    });
+  };
+
+  const handleGrantSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!grantModalUser) return;
-    try {
-      await ApiService.grantAdminUserRole(grantModalUser.id, grantRoleName);
-      notify(`Granted ${formatRoleLabel(grantRoleName)} to ${grantModalUser.email}.`);
-      setGrantModalUser(null);
-      await load();
-    } catch (err: any) {
-      notify(err.message || "Failed to grant role.", "error");
-    }
+    const target = grantModalUser;
+    const roleToGrant = grantRoleName;
+    setConfirmState({
+      title: "Confirm Role Grant",
+      message: `Grant ${formatRoleLabel(roleToGrant)} to ${target.name} (${target.email})?`,
+      detail: "The user will receive immediate access to this role workspace across their dashboard.",
+      confirmLabel: "Confirm Grant",
+      action: async () => {
+        try {
+          await ApiService.grantAdminUserRole(target.id, roleToGrant);
+          notify(`Granted ${formatRoleLabel(roleToGrant)} to ${target.email}.`);
+          setGrantModalUser(null);
+          await load();
+        } catch (err: any) {
+          notify(err.message || "Failed to grant role.", "error");
+        }
+      },
+    });
   };
 
   const filteredItems = items.filter((item) => {
@@ -851,11 +1180,11 @@ export function AdminRoleGovernancePanel({
                       {app.status}
                     </span>
                   </td>
-                  <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                     {app.status !== "approved" && (
                       <button
                         type="button"
-                        onClick={() => handleDecision(app.id, "approved")}
+                        onClick={() => handleDecision(app, "approved")}
                         style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 9px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
                       >
                         Approve
@@ -864,7 +1193,7 @@ export function AdminRoleGovernancePanel({
                     {app.status === "pending" && (
                       <button
                         type="button"
-                        onClick={() => handleDecision(app.id, "under_review")}
+                        onClick={() => handleDecision(app, "under_review")}
                         style={{ background: "#1a73e8", color: "#fff", border: "none", padding: "4px 9px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
                       >
                         Review
@@ -873,12 +1202,26 @@ export function AdminRoleGovernancePanel({
                     {app.status !== "rejected" && (
                       <button
                         type="button"
-                        onClick={() => handleDecision(app.id, "rejected")}
+                        onClick={() => handleDecision(app, "rejected")}
                         style={{ background: "transparent", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 9px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
                       >
                         Reject
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => setEditApp({ ...app })}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                    >
+                      <Pencil size={12} /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRoleApplication(app)}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fce8e6", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                    >
+                      <Trash2 size={12} /> Delete
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -927,7 +1270,7 @@ export function AdminRoleGovernancePanel({
                             {r !== "ADMIN" && r !== "VISITOR" && (
                               <button
                                 type="button"
-                                onClick={() => handleRevoke(u.id, r)}
+                                onClick={() => handleRevoke(u.id, r, u.email)}
                                 title={`Revoke ${r}`}
                                 style={{ background: "none", border: "none", color: "#c5221f", cursor: "pointer", padding: 0, fontWeight: 700 }}
                               >
@@ -953,7 +1296,19 @@ export function AdminRoleGovernancePanel({
                         {u.status || "active"}
                       </span>
                     </td>
-                    <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditUser({
+                            ...u,
+                            roles: Array.isArray(u.roles) ? [...u.roles] : [u.role || "VISITOR"],
+                          })
+                        }
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                      >
+                        <Pencil size={12} /> Edit
+                      </button>
                       {!isSingleAdmin && (
                         <>
                           <button
@@ -977,6 +1332,13 @@ export function AdminRoleGovernancePanel({
                             }}
                           >
                             {u.status === "suspended" ? "Activate" : "Suspend"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUser(u)}
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fce8e6", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                          >
+                            <Trash2 size={12} /> Delete
                           </button>
                         </>
                       )}
@@ -1044,6 +1406,201 @@ export function AdminRoleGovernancePanel({
           </div>
         </div>
       )}
+
+      {editApp && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(4px)", zIndex: 1050, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+          onClick={() => setEditApp(null)}
+        >
+          <div style={{ background: "#fff", borderRadius: 16, padding: 26, maxWidth: 480, width: "100%", maxHeight: "90vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <h4 style={{ margin: 0, fontSize: 18, color: "var(--midnight)" }}>Edit Role Application</h4>
+              <button type="button" onClick={() => setEditApp(null)} style={{ background: "#f5f5f5", border: "none", borderRadius: "50%", width: 30, height: 30, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditApp} style={{ display: "grid", gap: 12 }}>
+              <div>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Requested Role</label>
+                <select
+                  value={editApp.requestedRole}
+                  onChange={(e) => setEditApp({ ...editApp, requestedRole: e.target.value })}
+                  style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc" }}
+                >
+                  {ASSIGNABLE_ROLE_CODES.filter((r) => r !== "VISITOR").map((r) => (
+                    <option key={r} value={r}>{formatRoleLabel(r)}</option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <div>
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Organization</label>
+                  <input
+                    value={editApp.organization || ""}
+                    onChange={(e) => setEditApp({ ...editApp, organization: e.target.value })}
+                    style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>City</label>
+                  <input
+                    value={editApp.city || ""}
+                    onChange={(e) => setEditApp({ ...editApp, city: e.target.value })}
+                    style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                  />
+                </div>
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Status</label>
+                <select
+                  value={String(editApp.status || "pending").toLowerCase()}
+                  onChange={(e) => setEditApp({ ...editApp, status: e.target.value })}
+                  style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc" }}
+                >
+                  <option value="pending">Pending</option>
+                  <option value="under_review">Under Review</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="withdrawn">Withdrawn</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Reviewer Notes</label>
+                <textarea
+                  rows={2}
+                  value={editApp.reviewNotes || ""}
+                  onChange={(e) => setEditApp({ ...editApp, reviewNotes: e.target.value })}
+                  style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                />
+              </div>
+              <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                <button type="button" className="button small outline" onClick={() => setEditApp(null)} style={{ flex: 1, justifyContent: "center" }}>Cancel</button>
+                <button type="submit" className="button small" style={{ flex: 1, justifyContent: "center" }}>Save Changes</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {editUser && (
+        <div
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(4px)", zIndex: 1050, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+          onClick={() => setEditUser(null)}
+        >
+          <div style={{ background: "#fff", borderRadius: 16, padding: 26, maxWidth: 520, width: "100%", maxHeight: "90vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <h4 style={{ margin: 0, fontSize: 18, color: "var(--midnight)" }}>Edit User & Assigned Roles</h4>
+              <button type="button" onClick={() => setEditUser(null)} style={{ background: "#f5f5f5", border: "none", borderRadius: "50%", width: 30, height: 30, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditUser} style={{ display: "grid", gap: 12 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <div>
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Full Name</label>
+                  <input
+                    required
+                    value={editUser.name || ""}
+                    onChange={(e) => setEditUser({ ...editUser, name: e.target.value })}
+                    style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Email Address</label>
+                  <input
+                    type="email"
+                    required
+                    disabled={String(editUser.email || "").toLowerCase() === "pitersondugue@gmail.com"}
+                    value={editUser.email || ""}
+                    onChange={(e) => setEditUser({ ...editUser, email: e.target.value })}
+                    style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                  />
+                </div>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <div>
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Phone</label>
+                  <input
+                    value={editUser.phone || ""}
+                    onChange={(e) => setEditUser({ ...editUser, phone: e.target.value })}
+                    style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Account Status</label>
+                  <select
+                    disabled={String(editUser.email || "").toLowerCase() === "pitersondugue@gmail.com"}
+                    value={editUser.status || "active"}
+                    onChange={(e) => setEditUser({ ...editUser, status: e.target.value })}
+                    style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc" }}
+                  >
+                    <option value="active">Active</option>
+                    <option value="suspended">Suspended</option>
+                  </select>
+                </div>
+              </div>
+              {String(editUser.email || "").toLowerCase() !== "pitersondugue@gmail.com" && (
+                <>
+                  <div>
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Assigned Roles</label>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, background: "#faf8f5", padding: 10, borderRadius: 10, border: "1px solid #eae5db" }}>
+                      {ASSIGNABLE_ROLE_CODES.map((rCode) => {
+                        const checked = (editUser.roles || []).includes(rCode);
+                        const locked = rCode === "VISITOR";
+                        return (
+                          <label key={rCode} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, cursor: locked ? "default" : "pointer" }}>
+                            <input
+                              type="checkbox"
+                              checked={checked || locked}
+                              disabled={locked}
+                              onChange={() => {
+                                const curRoles: string[] = Array.isArray(editUser.roles) ? editUser.roles : ["VISITOR"];
+                                const nextRoles = checked
+                                  ? curRoles.filter((x) => x !== rCode)
+                                  : Array.from(new Set([...curRoles, rCode]));
+                                setEditUser({ ...editUser, roles: nextRoles });
+                              }}
+                            />
+                            {formatRoleLabel(rCode)}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Primary Active Role</label>
+                    <select
+                      value={editUser.role || "VISITOR"}
+                      onChange={(e) => setEditUser({ ...editUser, role: e.target.value })}
+                      style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc" }}
+                    >
+                      {(editUser.roles || ["VISITOR"]).map((rCode: string) => (
+                        <option key={rCode} value={rCode}>{formatRoleLabel(rCode)}</option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              )}
+              <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                <button type="button" className="button small outline" onClick={() => setEditUser(null)} style={{ flex: 1, justifyContent: "center" }}>Cancel</button>
+                <button type="submit" className="button small" style={{ flex: 1, justifyContent: "center" }}>Save Changes</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <ConfirmActionModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ""}
+        message={confirmState?.message || ""}
+        detail={confirmState?.detail}
+        danger={Boolean(confirmState?.danger)}
+        confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        busy={confirmBusy}
+        onConfirm={executeConfirmed}
+        onCancel={() => !confirmBusy && setConfirmState(null)}
+      />
     </div>
   );
 }
