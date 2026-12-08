@@ -27,6 +27,7 @@ import {
   Menu,
   Mic,
   Pencil,
+  Plus,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -73,6 +74,7 @@ import {
   formatRoleLabel,
 } from "./components/RolePortalViews";
 import { AdminEntityEditor, type AdminEntityType } from "./components/AdminCrudModals";
+import { usePublicDirectorySync } from "./components/ImageUploaderField";
 import {
   hasPaymReturnQuery,
   parsePaymReturnParams,
@@ -1860,22 +1862,24 @@ function ExhibitorsPage() {
   const [exhibitorList, setExhibitorList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let mounted = true;
-    ApiService.getExhibitors()
+  const loadExhibitors = (force = false) => {
+    ApiService.getExhibitors({}, force)
       .then((res: any) => {
-        if (mounted && Array.isArray(res)) {
+        if (Array.isArray(res)) {
           setExhibitorList(res);
         }
       })
       .catch(() => {})
       .finally(() => {
-        if (mounted) setLoading(false);
+        setLoading(false);
       });
-    return () => {
-      mounted = false;
-    };
+  };
+
+  useEffect(() => {
+    loadExhibitors(true);
   }, []);
+
+  usePublicDirectorySync(() => loadExhibitors(true));
 
   const dynamicCities = Array.from(
     new Set([
@@ -3666,7 +3670,7 @@ function DashboardPlaceholder({
   const [rawItems, setItems] = useState<any[]>(() => dashboardDataCache.get(cacheKey) || []);
   const [loading, setLoading] = useState<boolean>(() => !dashboardDataCache.has(cacheKey));
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [editingEntity, setEditingEntity] = useState<{ type: AdminEntityType; record: any } | null>(null);
+  const [editingEntity, setEditingEntity] = useState<{ type: AdminEntityType; mode?: "create" | "edit"; record: any } | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
     message: string;
@@ -4046,9 +4050,50 @@ function DashboardPlaceholder({
       });
     };
 
+    const handleToggleExhibitorPublish = (ex: any) => {
+      const nextPublished = ex.isPublished === false;
+      setConfirmAction({
+        title: nextPublished ? "Publish Exhibitor on Website?" : "Hide Exhibitor from Website?",
+        message: nextPublished
+          ? `Make "${ex.name}" visible publicly on the Exhibitors page?`
+          : `Hide "${ex.name}" from the public Exhibitors directory?`,
+        detail: "Updates Supabase permanently and refreshes the public Exhibitors page immediately.",
+        confirmLabel: nextPublished ? "Publish" : "Hide",
+        run: async () => {
+          try {
+            await ApiService.updateAdminExhibitor(ex.id, { isPublished: nextPublished });
+            setItems((prev) => prev.map((x) => (x.id === ex.id ? { ...x, isPublished: nextPublished } : x)));
+            notify(nextPublished ? "Exhibitor published on website." : "Exhibitor hidden from website.");
+          } catch (err: any) {
+            notify(err.message || "Failed to update visibility.", "error");
+          }
+        },
+      });
+    };
+
     return (
       <div style={{ background: "#fff", borderRadius: 14, padding: 22, border: "1px solid #eae5db" }}>
-        <h3 style={{ margin: "0 0 16px", fontSize: 18, color: "var(--midnight)" }}>Registered Exhibitors</h3>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+          <h3 style={{ margin: 0, fontSize: 18, color: "var(--midnight)" }}>Registered Exhibitors</h3>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <Link to="/exhibitors" className="button small outline" target="_blank">
+              View Public Page →
+            </Link>
+            <button
+              type="button"
+              className="button small"
+              onClick={() =>
+                setEditingEntity({
+                  type: "exhibitor",
+                  mode: "create",
+                  record: { city: "Port-au-Prince", status: "verified", isPublished: true },
+                })
+              }
+            >
+              <Plus size={14} /> Add Exhibitor
+            </button>
+          </div>
+        </div>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
@@ -4065,29 +4110,50 @@ function DashboardPlaceholder({
                 {items.map((ex: any) => (
                   <tr key={ex.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
                     <td style={{ padding: 12 }}>
-                      <b>{ex.name}</b>
-                      {ex.email && (
-                        <>
-                          <br />
-                          <small style={{ color: "#777" }}>{ex.email}</small>
-                        </>
-                      )}
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        {ex.logoUrl && (
+                          <img src={ex.logoUrl} alt={ex.name} style={{ width: 34, height: 34, objectFit: "contain", borderRadius: 6, border: "1px solid #eee", background: "#fff" }} />
+                        )}
+                        <div>
+                          <b>{ex.name}</b>
+                          {ex.email && (
+                            <>
+                              <br />
+                              <small style={{ color: "#777" }}>{ex.email}</small>
+                            </>
+                          )}
+                        </div>
+                      </div>
                     </td>
                     <td style={{ padding: 12 }}>{ex.city || "Haiti"}</td>
                     <td style={{ padding: 12, fontSize: 13, color: "#666", maxWidth: 220 }}>{ex.pitch || ex.description || "Exhibitor application"}</td>
                     <td style={{ padding: 12 }}>
-                      <span
-                        style={{
-                          background: ex.status === "verified" ? "#e6f4ea" : ex.status === "rejected" ? "#fce8e6" : "#fef7e0",
-                          color: ex.status === "verified" ? "#137333" : ex.status === "rejected" ? "#c5221f" : "#b06000",
-                          padding: "3px 8px",
-                          borderRadius: 4,
-                          fontSize: 12,
-                          fontWeight: 600,
-                        }}
-                      >
-                        {ex.status}
-                      </span>
+                      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                        <span
+                          style={{
+                            background: ex.status === "verified" ? "#e6f4ea" : ex.status === "rejected" ? "#fce8e6" : "#fef7e0",
+                            color: ex.status === "verified" ? "#137333" : ex.status === "rejected" ? "#c5221f" : "#b06000",
+                            padding: "3px 8px",
+                            borderRadius: 4,
+                            fontSize: 12,
+                            fontWeight: 600,
+                          }}
+                        >
+                          {ex.status}
+                        </span>
+                        <span
+                          style={{
+                            background: ex.isPublished !== false ? "#e8f0fe" : "#f1f3f4",
+                            color: ex.isPublished !== false ? "#1a73e8" : "#5f6368",
+                            padding: "3px 8px",
+                            borderRadius: 4,
+                            fontSize: 11,
+                            fontWeight: 700,
+                          }}
+                        >
+                          {ex.isPublished !== false ? "PUBLISHED" : "HIDDEN"}
+                        </span>
+                      </div>
                     </td>
                     <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                       {ex.status !== "verified" && (
@@ -4108,7 +4174,14 @@ function DashboardPlaceholder({
                       )}
                       <button
                         type="button"
-                        onClick={() => setEditingEntity({ type: "exhibitor", record: ex })}
+                        onClick={() => handleToggleExhibitorPublish(ex)}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4, background: ex.isPublished !== false ? "#fff7e6" : "#e6f4ea", color: ex.isPublished !== false ? "#9a6700" : "#137333", border: "1px solid #e6dbb8", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                      >
+                        {ex.isPublished !== false ? <><EyeOff size={12} /> Hide</> : <><Eye size={12} /> Publish</>}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingEntity({ type: "exhibitor", mode: "edit", record: ex })}
                         style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                       >
                         <Pencil size={12} /> Edit
@@ -4164,7 +4237,22 @@ function DashboardPlaceholder({
 
     return (
       <div style={{ background: "#fff", borderRadius: 14, padding: 22, border: "1px solid #eae5db" }}>
-        <h3 style={{ margin: "0 0 16px", fontSize: 18, color: "var(--midnight)" }}>Registered Platform Visitors</h3>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+          <h3 style={{ margin: 0, fontSize: 18, color: "var(--midnight)" }}>Registered Platform Visitors</h3>
+          <button
+            type="button"
+            className="button small"
+            onClick={() =>
+              setEditingEntity({
+                type: "visitor",
+                mode: "create",
+                record: { status: "active", role: "VISITOR", roles: ["VISITOR"] },
+              })
+            }
+          >
+            <Plus size={14} /> Add Participant
+          </button>
+        </div>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
@@ -4642,17 +4730,20 @@ function DashboardPlaceholder({
     }
 
     const handleUpdateSpeaker = (s: any, updates: any, successMsg: string) => {
-      const nextSt = String(updates.status || "").toLowerCase();
+      const nextSt = updates.status ? String(updates.status).toLowerCase() : String(s.status || "submitted").toLowerCase();
+      const togglingVisibility = updates.isPublished !== undefined && updates.isPublished !== s.isPublished && nextSt === String(s.status || "").toLowerCase();
       setConfirmAction({
-        title: nextSt === "rejected" ? "Reject Speaker Application?" : "Confirm Speaker Status Change",
-        message: `Update "${s.fullName}" speaker status to ${updates.status}?`,
-        detail: "This updates the Supabase database permanently and syncs the SPEAKER role & profile on the applicant's user account.",
+        title: nextSt === "rejected" ? "Reject Speaker Application?" : togglingVisibility ? (updates.isPublished ? "Publish Speaker on Website?" : "Hide Speaker from Website?") : "Confirm Speaker Status Change",
+        message: togglingVisibility
+          ? `${updates.isPublished ? "Publish" : "Hide"} "${s.fullName}" on the public Speakers lineup?`
+          : `Update "${s.fullName}" speaker status to ${nextSt.toUpperCase()}?`,
+        detail: "Updates Supabase permanently and syncs the SPEAKER role & public Speakers directory immediately.",
         danger: nextSt === "rejected",
         confirmLabel: "Confirm Update",
         run: async () => {
           try {
-            await ApiService.updateAdminSpeaker(s.id, updates);
-            setItems((prev) => prev.map((x) => (x.id === s.id ? { ...x, ...updates, status: nextSt } : x)));
+            const updated: any = await ApiService.updateAdminSpeaker(s.id, updates);
+            setItems((prev) => prev.map((x) => (x.id === s.id ? { ...x, ...updates, ...(updated || {}), status: nextSt } : x)));
             notify(successMsg);
           } catch (err: any) {
             notify(err.message || "Failed to update speaker", "error");
@@ -4682,14 +4773,29 @@ function DashboardPlaceholder({
 
     return (
       <div style={{ background: "#fff", borderRadius: 14, padding: 22, border: "1px solid #eae5db" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 18 }}>
           <div>
             <h3 style={{ margin: 0, fontSize: 18, color: "var(--midnight)" }}>Speaker Proposals & Keynote Candidates</h3>
             <small style={{ color: "#666" }}>Review, shortlist, and approve keynote speakers across Haiti's summits</small>
           </div>
-          <Link to="/speakers" className="button small" target="_blank">
-            Public lineup →
-          </Link>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <Link to="/speakers" className="button small outline" target="_blank">
+              Public lineup →
+            </Link>
+            <button
+              type="button"
+              className="button small"
+              onClick={() =>
+                setEditingEntity({
+                  type: "speaker",
+                  mode: "create",
+                  record: { city: "Port-au-Prince", speakingFormat: "keynote", status: "approved", isPublished: true },
+                })
+              }
+            >
+              <Plus size={14} /> Add Speaker
+            </button>
+          </div>
         </div>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
@@ -4710,9 +4816,16 @@ function DashboardPlaceholder({
                   return (
                     <tr key={s.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
                       <td style={{ padding: 12 }}>
-                        <b>{s.fullName}</b>
-                        <br />
-                        <small style={{ color: "#777" }}>{s.email}</small>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          {s.photoUrl && (
+                            <img src={s.photoUrl} alt={s.fullName} style={{ width: 38, height: 38, objectFit: "cover", borderRadius: "50%", border: "1px solid #ddd" }} />
+                          )}
+                          <div>
+                            <b>{s.fullName}</b>
+                            <br />
+                            <small style={{ color: "#777" }}>{s.email}</small>
+                          </div>
+                        </div>
                       </td>
                       <td style={{ padding: 12 }}>
                         {s.position || s.jobTitle || "Speaker"}
@@ -4726,33 +4839,47 @@ function DashboardPlaceholder({
                       </td>
                       <td style={{ padding: 12 }}>{s.city || s.preferredCity || "National"}</td>
                       <td style={{ padding: 12 }}>
-                        <span
-                          style={{
-                            background:
-                              st === "approved"
-                                ? "#e6f4ea"
-                                : st === "shortlisted"
-                                  ? "#e8f0fe"
-                                  : st === "rejected"
-                                    ? "#fce8e6"
-                                    : "#fef7e0",
-                            color:
-                              st === "approved"
-                                ? "#137333"
-                                : st === "shortlisted"
-                                  ? "#1a73e8"
-                                  : st === "rejected"
-                                    ? "#c5221f"
-                                    : "#b06000",
-                            padding: "3px 8px",
-                            borderRadius: 4,
-                            fontSize: 12,
-                            fontWeight: 600,
-                            textTransform: "uppercase",
-                          }}
-                        >
-                          {s.status}
-                        </span>
+                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                          <span
+                            style={{
+                              background:
+                                st === "approved"
+                                  ? "#e6f4ea"
+                                  : st === "shortlisted"
+                                    ? "#e8f0fe"
+                                    : st === "rejected"
+                                      ? "#fce8e6"
+                                      : "#fef7e0",
+                              color:
+                                st === "approved"
+                                  ? "#137333"
+                                  : st === "shortlisted"
+                                    ? "#1a73e8"
+                                    : st === "rejected"
+                                      ? "#c5221f"
+                                      : "#b06000",
+                              padding: "3px 8px",
+                              borderRadius: 4,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              textTransform: "uppercase",
+                            }}
+                          >
+                            {s.status}
+                          </span>
+                          <span
+                            style={{
+                              background: s.isPublished ? "#e8f0fe" : "#f1f3f4",
+                              color: s.isPublished ? "#1a73e8" : "#5f6368",
+                              padding: "3px 8px",
+                              borderRadius: 4,
+                              fontSize: 11,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {s.isPublished ? "PUBLISHED" : "HIDDEN"}
+                          </span>
+                        </div>
                       </td>
                       <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                         {st !== "approved" && (
@@ -4767,6 +4894,21 @@ function DashboardPlaceholder({
                             style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
                           >
                             Approve
+                          </button>
+                        )}
+                        {st === "approved" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateSpeaker(
+                                s,
+                                { status: "APPROVED", isPublished: !s.isPublished },
+                                !s.isPublished ? "Speaker published on public lineup." : "Speaker hidden from public lineup.",
+                              )
+                            }
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, background: s.isPublished ? "#fff7e6" : "#e6f4ea", color: s.isPublished ? "#9a6700" : "#137333", border: "1px solid #e6dbb8", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                          >
+                            {s.isPublished ? <><EyeOff size={12} /> Hide</> : <><Eye size={12} /> Publish</>}
                           </button>
                         )}
                         {st !== "shortlisted" && st !== "approved" && (
@@ -4788,7 +4930,7 @@ function DashboardPlaceholder({
                             onClick={() =>
                               handleUpdateSpeaker(
                                 s,
-                                { status: "REJECTED" },
+                                { status: "REJECTED", isPublished: false },
                                 "Speaker proposal rejected.",
                               )
                             }
@@ -4799,7 +4941,7 @@ function DashboardPlaceholder({
                         )}
                         <button
                           type="button"
-                          onClick={() => setEditingEntity({ type: "speaker", record: s })}
+                          onClick={() => setEditingEntity({ type: "speaker", mode: "edit", record: s })}
                           style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                         >
                           <Pencil size={12} /> Edit
@@ -4836,17 +4978,19 @@ function DashboardPlaceholder({
     }
 
     const handleUpdatePartner = (p: any, updates: any, msg: string) => {
-      const nextSt = String(updates.status || "").toLowerCase();
+      const nextSt = updates.status ? String(updates.status).toLowerCase() : String(p.status || "submitted").toLowerCase();
       setConfirmAction({
-        title: nextSt === "rejected" ? "Reject Partner Proposal?" : "Confirm Partner Approval",
-        message: `Update "${p.organizationName}" partnership status to ${updates.status}?`,
-        detail: "Updates Supabase permanently and synchronizes the PARTNER role & visibility on the linked user account.",
+        title: nextSt === "rejected" ? "Reject Partner Proposal?" : updates.isPublished === false ? "Hide Partner from Website?" : "Confirm Partner Update",
+        message: updates.isPublished !== undefined && !updates.status
+          ? `${updates.isPublished ? "Publish" : "Hide"} "${p.organizationName}" on the public Partners page?`
+          : `Update "${p.organizationName}" partnership status to ${nextSt.toUpperCase()}?`,
+        detail: "Updates Supabase permanently and synchronizes the PARTNER role & public Partners page immediately.",
         danger: nextSt === "rejected",
         confirmLabel: "Confirm Update",
         run: async () => {
           try {
-            await ApiService.updateAdminPartner(p.id, updates);
-            setItems((prev) => prev.map((x) => (x.id === p.id ? { ...x, ...updates, status: nextSt } : x)));
+            const updated: any = await ApiService.updateAdminPartner(p.id, updates);
+            setItems((prev) => prev.map((x) => (x.id === p.id ? { ...x, ...updates, ...(updated || {}), status: nextSt } : x)));
             notify(msg);
           } catch (err: any) {
             notify(err.message || "Failed to update partner", "error");
@@ -4876,9 +5020,29 @@ function DashboardPlaceholder({
 
     return (
       <div style={{ background: "#fff", borderRadius: 14, padding: 22, border: "1px solid #eae5db" }}>
-        <h3 style={{ margin: "0 0 16px", fontSize: 18, color: "var(--midnight)" }}>
-          Strategic Partnerships & Institutional Proposals
-        </h3>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+          <h3 style={{ margin: 0, fontSize: 18, color: "var(--midnight)" }}>
+            Strategic Partnerships & Institutional Proposals
+          </h3>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <Link to="/partners" className="button small outline" target="_blank">
+              Public Partners →
+            </Link>
+            <button
+              type="button"
+              className="button small"
+              onClick={() =>
+                setEditingEntity({
+                  type: "partner",
+                  mode: "create",
+                  record: { organizationType: "corporate", city: "Port-au-Prince", status: "approved", isPublished: true },
+                })
+              }
+            >
+              <Plus size={14} /> Add Partner
+            </button>
+          </div>
+        </div>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
@@ -4897,9 +5061,16 @@ function DashboardPlaceholder({
                   return (
                     <tr key={p.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
                       <td style={{ padding: 12 }}>
-                        <b>{p.organizationName}</b>
-                        <br />
-                        <small style={{ color: "#666" }}>{p.organizationType || "Institution"} · {p.city || "Haiti"}</small>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          {p.logoUrl && (
+                            <img src={p.logoUrl} alt={p.organizationName} style={{ width: 38, height: 34, objectFit: "contain", borderRadius: 6, border: "1px solid #eee", background: "#fff", padding: 2 }} />
+                          )}
+                          <div>
+                            <b>{p.organizationName}</b>
+                            <br />
+                            <small style={{ color: "#666" }}>{p.organizationType || "Institution"} · {p.city || "Haiti"}</small>
+                          </div>
+                        </div>
                       </td>
                       <td style={{ padding: 12 }}>
                         {p.contactName}
@@ -4912,32 +5083,61 @@ function DashboardPlaceholder({
                         <small style={{ color: "#666" }}>{(p.partnershipObjectives || p.scopeOfCollaboration || "").slice(0, 70)}</small>
                       </td>
                       <td style={{ padding: 12 }}>
-                        <span
-                          style={{
-                            background: st === "approved" ? "#e6f4ea" : st === "rejected" ? "#fce8e6" : "#fef7e0",
-                            color: st === "approved" ? "#137333" : st === "rejected" ? "#c5221f" : "#b06000",
-                            padding: "3px 8px",
-                            borderRadius: 4,
-                            fontSize: 12,
-                            fontWeight: 600,
-                            textTransform: "uppercase",
-                          }}
-                        >
-                          {p.status}
-                        </span>
+                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                          <span
+                            style={{
+                              background: st === "approved" ? "#e6f4ea" : st === "rejected" ? "#fce8e6" : "#fef7e0",
+                              color: st === "approved" ? "#137333" : st === "rejected" ? "#c5221f" : "#b06000",
+                              padding: "3px 8px",
+                              borderRadius: 4,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              textTransform: "uppercase",
+                            }}
+                          >
+                            {p.status}
+                          </span>
+                          <span
+                            style={{
+                              background: p.isPublished ? "#e8f0fe" : "#f1f3f4",
+                              color: p.isPublished ? "#1a73e8" : "#5f6368",
+                              padding: "3px 8px",
+                              borderRadius: 4,
+                              fontSize: 11,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {p.isPublished ? "PUBLISHED" : "HIDDEN"}
+                          </span>
+                        </div>
                       </td>
                       <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                         {st !== "approved" && (
                           <button
-                            onClick={() => handleUpdatePartner(p, { status: "APPROVED", isPublished: true }, "Partner agreement approved.")}
+                            onClick={() => handleUpdatePartner(p, { status: "APPROVED", isPublished: true }, "Partner agreement approved & published.")}
                             style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
                           >
                             Approve
                           </button>
                         )}
+                        {st === "approved" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdatePartner(
+                                p,
+                                { status: "APPROVED", isPublished: !p.isPublished },
+                                !p.isPublished ? "Partner published on Partners page." : "Partner hidden from Partners page.",
+                              )
+                            }
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, background: p.isPublished ? "#fff7e6" : "#e6f4ea", color: p.isPublished ? "#9a6700" : "#137333", border: "1px solid #e6dbb8", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                          >
+                            {p.isPublished ? <><EyeOff size={12} /> Hide</> : <><Eye size={12} /> Publish</>}
+                          </button>
+                        )}
                         {st !== "rejected" && (
                           <button
-                            onClick={() => handleUpdatePartner(p, { status: "REJECTED" }, "Partner proposal rejected.")}
+                            onClick={() => handleUpdatePartner(p, { status: "REJECTED", isPublished: false }, "Partner proposal rejected.")}
                             style={{ background: "transparent", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
                           >
                             Reject
@@ -4945,7 +5145,7 @@ function DashboardPlaceholder({
                         )}
                         <button
                           type="button"
-                          onClick={() => setEditingEntity({ type: "partner", record: p })}
+                          onClick={() => setEditingEntity({ type: "partner", mode: "edit", record: p })}
                           style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                         >
                           <Pencil size={12} /> Edit
@@ -4982,16 +5182,19 @@ function DashboardPlaceholder({
     }
 
     const handleUpdateSponsor = (s: any, updates: any, msg: string) => {
-      const nextSt = String(updates.reviewStatus || updates.paymentStatus || updates.status || "").toLowerCase();
+      const nextSt = String(updates.reviewStatus || updates.paymentStatus || updates.status || s.status || "submitted").toLowerCase();
+      const togglingVisibility = updates.isPublished !== undefined && updates.isPublished !== s.isPublished;
       setConfirmAction({
-        title: "Confirm Sponsorship Status Change",
-        message: `Update "${s.companyName}" sponsorship status to ${nextSt.toUpperCase()}?`,
-        detail: "Updates Supabase permanently and synchronizes the SPONSOR role onto the applicant's user account.",
+        title: togglingVisibility ? (updates.isPublished ? "Publish Sponsor on Website?" : "Hide Sponsor from Website?") : "Confirm Sponsorship Status Change",
+        message: togglingVisibility
+          ? `${updates.isPublished ? "Publish" : "Hide"} "${s.companyName}" on the public Sponsors showcase?`
+          : `Update "${s.companyName}" sponsorship status to ${nextSt.toUpperCase()}?`,
+        detail: "Updates Supabase permanently and synchronizes the SPONSOR role & public Sponsors showcase.",
         confirmLabel: "Confirm Update",
         run: async () => {
           try {
-            await ApiService.updateAdminSponsor(s.id, updates);
-            setItems((prev) => prev.map((x) => (x.id === s.id ? { ...x, ...updates, status: nextSt } : x)));
+            const updated: any = await ApiService.updateAdminSponsor(s.id, updates);
+            setItems((prev) => prev.map((x) => (x.id === s.id ? { ...x, ...updates, ...(updated || {}), status: nextSt } : x)));
             notify(msg);
           } catch (err: any) {
             notify(err.message || "Failed to update sponsor", "error");
@@ -5021,9 +5224,29 @@ function DashboardPlaceholder({
 
     return (
       <div style={{ background: "#fff", borderRadius: 14, padding: 22, border: "1px solid #eae5db" }}>
-        <h3 style={{ margin: "0 0 16px", fontSize: 18, color: "var(--midnight)" }}>
-          Corporate Sponsorships & Package Commitments
-        </h3>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+          <h3 style={{ margin: 0, fontSize: 18, color: "var(--midnight)" }}>
+            Corporate Sponsorships & Package Commitments
+          </h3>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <Link to="/sponsors" className="button small outline" target="_blank">
+              Public Sponsors →
+            </Link>
+            <button
+              type="button"
+              className="button small"
+              onClick={() =>
+                setEditingEntity({
+                  type: "sponsor",
+                  mode: "create",
+                  record: { tierName: "Gold Sponsor", budgetUsd: 10000, status: "approved", isPublished: true },
+                })
+              }
+            >
+              <Plus size={14} /> Add Sponsor
+            </button>
+          </div>
+        </div>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
@@ -5042,41 +5265,71 @@ function DashboardPlaceholder({
                   return (
                     <tr key={s.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
                       <td style={{ padding: 12 }}>
-                        <b>{s.companyName}</b>
-                        <br />
-                        <small style={{ color: "#777" }}>{s.email || s.contactEmail}</small>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          {(s.logoUrl || s.brandingAssetsUrl) && (
+                            <img src={s.logoUrl || s.brandingAssetsUrl} alt={s.companyName} style={{ width: 34, height: 34, objectFit: "contain", borderRadius: 6, border: "1px solid #eee", background: "#fff" }} />
+                          )}
+                          <div>
+                            <b>{s.companyName}</b>
+                            <br />
+                            <small style={{ color: "#777" }}>{s.email || s.contactEmail}</small>
+                          </div>
+                        </div>
                       </td>
                       <td style={{ padding: 12 }}>
                         <span style={{ fontWeight: 600, color: "var(--crimson)" }}>{s.tierName || s.packageTier || "Corporate"}</span>
                       </td>
                       <td style={{ padding: 12 }}><b>${Number(s.budgetUsd ?? s.amountUsd ?? 0).toLocaleString()}</b></td>
                       <td style={{ padding: 12 }}>
-                        <span
-                          style={{
-                            background: ["approved", "paid"].includes(st) ? "#e6f4ea" : st === "rejected" ? "#fce8e6" : "#fef7e0",
-                            color: ["approved", "paid"].includes(st) ? "#137333" : st === "rejected" ? "#c5221f" : "#b06000",
-                            padding: "3px 8px",
-                            borderRadius: 4,
-                            fontSize: 12,
-                            fontWeight: 600,
-                            textTransform: "uppercase",
-                          }}
-                        >
-                          {s.status || "submitted"}
-                        </span>
+                        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                          <span
+                            style={{
+                              background: ["approved", "paid"].includes(st) ? "#e6f4ea" : st === "rejected" ? "#fce8e6" : "#fef7e0",
+                              color: ["approved", "paid"].includes(st) ? "#137333" : st === "rejected" ? "#c5221f" : "#b06000",
+                              padding: "3px 8px",
+                              borderRadius: 4,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              textTransform: "uppercase",
+                            }}
+                          >
+                            {s.status || "submitted"}
+                          </span>
+                          <span
+                            style={{
+                              background: s.isPublished ? "#e8f0fe" : "#f1f3f4",
+                              color: s.isPublished ? "#1a73e8" : "#5f6368",
+                              padding: "3px 8px",
+                              borderRadius: 4,
+                              fontSize: 11,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {s.isPublished ? "PUBLISHED" : "HIDDEN"}
+                          </span>
+                        </div>
                       </td>
                       <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                         {!["approved", "paid"].includes(st) && (
                           <button
-                            onClick={() => handleUpdateSponsor(s, { reviewStatus: "APPROVED", status: "approved" }, "Sponsor application approved.")}
+                            onClick={() => handleUpdateSponsor(s, { reviewStatus: "APPROVED", status: "approved", isPublished: true }, "Sponsor approved & published.")}
                             style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
                           >
                             Approve
                           </button>
                         )}
+                        {["approved", "paid"].includes(st) && (
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateSponsor(s, { isPublished: !s.isPublished }, !s.isPublished ? "Sponsor published on website." : "Sponsor hidden from website.")}
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, background: s.isPublished ? "#fff7e6" : "#e6f4ea", color: s.isPublished ? "#9a6700" : "#137333", border: "1px solid #e6dbb8", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                          >
+                            {s.isPublished ? <><EyeOff size={12} /> Hide</> : <><Eye size={12} /> Publish</>}
+                          </button>
+                        )}
                         {st !== "paid" && (
                           <button
-                            onClick={() => handleUpdateSponsor(s, { paymentStatus: "PAID", status: "paid" }, "Invoice marked as paid.")}
+                            onClick={() => handleUpdateSponsor(s, { paymentStatus: "PAID", status: "paid", isPublished: true }, "Invoice marked as paid.")}
                             style={{ background: "#183f68", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
                           >
                             Mark Paid
@@ -5084,7 +5337,7 @@ function DashboardPlaceholder({
                         )}
                         <button
                           type="button"
-                          onClick={() => setEditingEntity({ type: "sponsor", record: s })}
+                          onClick={() => setEditingEntity({ type: "sponsor", mode: "edit", record: s })}
                           style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                         >
                           <Pencil size={12} /> Edit
@@ -5161,9 +5414,24 @@ function DashboardPlaceholder({
 
     return (
       <div style={{ background: "#fff", borderRadius: 14, padding: 22, border: "1px solid #eae5db" }}>
-        <h3 style={{ margin: "0 0 16px", fontSize: 18, color: "var(--midnight)" }}>
-          Volunteer Applications & Field Staff
-        </h3>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+          <h3 style={{ margin: 0, fontSize: 18, color: "var(--midnight)" }}>
+            Volunteer Applications & Field Staff
+          </h3>
+          <button
+            type="button"
+            className="button small"
+            onClick={() =>
+              setEditingEntity({
+                type: "volunteer",
+                mode: "create",
+                record: { preferredCity: "Cap-Haïtien", assignedRole: "coordination", attendanceStatus: "registered", status: "approved", isPublished: true },
+              })
+            }
+          >
+            <Plus size={14} /> Add Volunteer
+          </button>
+        </div>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
@@ -5306,9 +5574,24 @@ function DashboardPlaceholder({
 
     return (
       <div style={{ background: "#fff", borderRadius: 14, padding: 22, border: "1px solid #eae5db" }}>
-        <h3 style={{ margin: "0 0 16px", fontSize: 18, color: "var(--midnight)" }}>
-          Pitch Your Business Dealflow & Project Submissions
-        </h3>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+          <h3 style={{ margin: 0, fontSize: 18, color: "var(--midnight)" }}>
+            Pitch Your Business Dealflow & Project Submissions
+          </h3>
+          <button
+            type="button"
+            className="button small"
+            onClick={() =>
+              setEditingEntity({
+                type: "project",
+                mode: "create",
+                record: { city: "Port-au-Prince", industry: "Technology", investmentRequestedUsd: 25000, status: "approved" },
+              })
+            }
+          >
+            <Plus size={14} /> Add Project
+          </button>
+        </div>
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", minWidth: 700, borderCollapse: "collapse", textAlign: "left" }}>
@@ -5636,10 +5919,16 @@ function DashboardPlaceholder({
       {editingEntity && (
         <AdminEntityEditor
           entityType={editingEntity.type}
+          mode={editingEntity.mode || "edit"}
           record={editingEntity.record}
           onClose={() => setEditingEntity(null)}
-          onSaved={(updated) => {
-            setItems((prev) => prev.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)));
+          onSaved={(saved) => {
+            if (editingEntity.mode === "create") {
+              setItems((prev) => [saved, ...prev]);
+            } else {
+              setItems((prev) => prev.map((x) => (x.id === saved.id ? { ...x, ...saved } : x)));
+            }
+            dashboardDataCache.delete(cacheKey);
           }}
           notify={notify}
         />

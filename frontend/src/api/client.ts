@@ -41,6 +41,11 @@ export function invalidateApiCache(prefix?: string) {
       fn(prefix);
     } catch {}
   });
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem("hbs:sync-pulse", String(Date.now()));
+    } catch {}
+  }
 }
 
 export interface ApiRequestOptions extends RequestInit {

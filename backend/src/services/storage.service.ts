@@ -23,6 +23,7 @@ const ALLOWED_MIME_TYPES = new Set([
 
 export class StorageService {
   private static supabaseInstance: SupabaseClient | null = null;
+  private static bucketVerified = false;
   private static localDir = path.resolve(process.cwd(), env.STORAGE_LOCAL_DIR);
 
   /**
@@ -55,16 +56,17 @@ export class StorageService {
   }
 
   /**
-   * Ensures the storage bucket exists in Supabase
+   * Ensures the storage bucket exists and is configured with public read access in Supabase
    */
   static async ensureBucketExists(supabase: SupabaseClient): Promise<void> {
+    if (this.bucketVerified) return;
     try {
       const bucketName = env.SUPABASE_STORAGE_BUCKET;
       const { data: buckets, error: listError } = await supabase.storage.listBuckets();
-      
+
       if (!listError && buckets) {
-        const exists = buckets.some((b) => b.name === bucketName);
-        if (!exists) {
+        const existingBucket = buckets.find((b) => b.name === bucketName);
+        if (!existingBucket) {
           const { error: createError } = await supabase.storage.createBucket(bucketName, {
             public: true,
             fileSizeLimit: 10485760, // 10MB
@@ -73,8 +75,23 @@ export class StorageService {
           if (createError) {
             logger.warn({ error: createError.message }, "Could not auto-create Supabase storage bucket.");
           } else {
+            this.bucketVerified = true;
             logger.info({ bucketName }, "Supabase storage bucket created with public read access.");
           }
+        } else if (!existingBucket.public) {
+          const { error: updateError } = await supabase.storage.updateBucket(bucketName, {
+            public: true,
+            fileSizeLimit: 10485760, // 10MB
+            allowedMimeTypes: Array.from(ALLOWED_MIME_TYPES),
+          });
+          if (updateError) {
+            logger.warn({ error: updateError.message }, "Could not make Supabase storage bucket public.");
+          } else {
+            this.bucketVerified = true;
+            logger.info({ bucketName }, "Supabase storage bucket updated to public read access.");
+          }
+        } else {
+          this.bucketVerified = true;
         }
       }
     } catch (e: any) {

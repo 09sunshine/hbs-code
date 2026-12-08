@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { X } from "lucide-react";
 import { ApiService } from "../services/api.service";
 import { ConfirmActionModal, formatRoleLabel } from "./RolePortalViews";
+import { ImageUploaderField } from "./ImageUploaderField";
 
 export type AdminEntityType =
   | "visitor"
@@ -44,19 +45,23 @@ const LABEL_STYLE: React.CSSProperties = {
 
 export function AdminEntityEditor({
   entityType,
+  mode = "edit",
   record,
   onClose,
   onSaved,
   notify,
 }: {
   entityType: AdminEntityType;
+  mode?: "create" | "edit";
   record: any;
   onClose: () => void;
   onSaved: (updated: any) => void;
   notify: (msg: string, type?: string) => void;
 }) {
+  const isCreate = mode === "create";
   const [form, setForm] = useState<any>(() => ({
     ...record,
+    isPublished: record?.isPublished !== undefined ? Boolean(record.isPublished) : isCreate,
     roles: Array.isArray(record?.roles) ? [...record.roles] : [record?.role || "VISITOR"],
   }));
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -65,10 +70,10 @@ export function AdminEntityEditor({
   const entityLabelMap: Record<AdminEntityType, string> = {
     visitor: "Participant Account",
     exhibitor: "Exhibitor Profile",
-    speaker: "Speaker Application",
-    partner: "Partner Proposal",
-    sponsor: "Sponsor Application",
-    volunteer: "Volunteer Application",
+    speaker: "Speaker Profile",
+    partner: "Partner Organization",
+    sponsor: "Sponsor Profile",
+    volunteer: "Volunteer Member",
     project: "Project Submission",
   };
 
@@ -82,106 +87,140 @@ export function AdminEntityEditor({
     try {
       let updated: any;
       if (entityType === "visitor") {
-        updated = await ApiService.updateAdminUser(record.id, {
+        const payload = {
           name: form.name,
           email: form.email,
           phone: form.phone,
           status: form.status || "active",
           role: form.role || "VISITOR",
           roles: form.roles,
-        });
+          ...(isCreate && form.password ? { password: form.password } : {}),
+        };
+        updated = isCreate
+          ? await ApiService.createAdminUser(payload)
+          : await ApiService.updateAdminUser(record.id, payload);
       } else if (entityType === "exhibitor") {
-        updated = await ApiService.updateAdminExhibitor(record.id, {
+        const payload = {
           name: form.name,
-          city: form.city,
+          city: form.city || "Port-au-Prince",
           email: form.email,
           phone: form.phone,
           website: form.website,
+          logoUrl: form.logoUrl,
           pitch: form.pitch,
           story: form.story ?? form.description,
-          status: form.status,
-        });
+          status: form.status || (isCreate ? "verified" : undefined),
+          isPublished: Boolean(form.isPublished),
+        };
+        updated = isCreate
+          ? await ApiService.createAdminExhibitor(payload)
+          : await ApiService.updateAdminExhibitor(record.id, payload);
       } else if (entityType === "speaker") {
-        updated = await ApiService.editAdminSpeaker(record.id, {
+        const payload = {
           fullName: form.fullName,
           email: form.email,
           phone: form.phone,
-          city: form.city,
+          city: form.city || "Port-au-Prince",
           organization: form.organization,
           position: form.position,
           proposedTopic: form.proposedTopic,
-          speakingFormat: form.speakingFormat,
+          speakingFormat: form.speakingFormat || "keynote",
           biography: form.biography,
           presentationSummary: form.presentationSummary,
-          status: form.status,
+          photoUrl: form.photoUrl,
+          linkedinUrl: form.linkedinUrl,
+          isPublished: Boolean(form.isPublished),
+          status: form.status || (isCreate ? "approved" : undefined),
           adminNotes: form.adminNotes,
-        });
+        };
+        updated = isCreate
+          ? await ApiService.createAdminSpeaker(payload)
+          : await ApiService.editAdminSpeaker(record.id, payload);
       } else if (entityType === "partner") {
-        updated = await ApiService.editAdminPartner(record.id, {
+        const payload = {
           organizationName: form.organizationName,
-          organizationType: form.organizationType,
+          organizationType: form.organizationType || "corporate",
+          websiteUrl: form.websiteUrl,
+          logoUrl: form.logoUrl,
           contactName: form.contactName,
           email: form.email,
           phone: form.phone,
-          city: form.city,
+          city: form.city || "Port-au-Prince",
           description: form.description,
           partnershipObjectives: form.partnershipObjectives,
           proposedContribution: form.proposedContribution,
           isPublished: Boolean(form.isPublished),
-          status: form.status,
+          status: form.status || (isCreate ? "approved" : undefined),
           adminNotes: form.adminNotes,
-        });
+        };
+        updated = isCreate
+          ? await ApiService.createAdminPartner(payload)
+          : await ApiService.editAdminPartner(record.id, payload);
       } else if (entityType === "sponsor") {
-        updated = await ApiService.editAdminSponsor(record.id, {
+        const payload = {
           companyName: form.companyName,
           contactName: form.contactName,
           email: form.email,
           phone: form.phone,
-          tierName: form.tierName,
+          tierName: form.tierName || "Gold Sponsor",
           budgetUsd: Number(form.budgetUsd || 0),
-          brandingAssetsUrl: form.brandingAssetsUrl,
-          status: form.status,
+          logoUrl: form.logoUrl,
+          websiteUrl: form.websiteUrl,
+          brandingAssetsUrl: form.brandingAssetsUrl || form.logoUrl,
+          isPublished: Boolean(form.isPublished),
+          status: form.status || (isCreate ? "approved" : undefined),
           adminNotes: form.adminNotes,
-        });
+        };
+        updated = isCreate
+          ? await ApiService.createAdminSponsor(payload)
+          : await ApiService.editAdminSponsor(record.id, payload);
       } else if (entityType === "volunteer") {
-        updated = await ApiService.editAdminVolunteer(record.id, {
+        const payload = {
           fullName: form.fullName,
           email: form.email,
           phone: form.phone,
-          preferredCity: form.preferredCity,
-          cityOfResidence: form.cityOfResidence,
+          preferredCity: form.preferredCity || "Cap-Haïtien",
+          cityOfResidence: form.cityOfResidence || form.preferredCity || "Cap-Haïtien",
           assignedCity: form.assignedCity,
           assignedRole: form.assignedRole,
           assignedShift: form.assignedShift,
-          availability: form.availability,
-          skills: form.skills,
-          attendanceStatus: form.attendanceStatus,
-          status: form.status,
+          availability: form.availability || "Full Summit",
+          skills: form.skills || "Event operations",
+          photoUrl: form.photoUrl,
+          isPublished: Boolean(form.isPublished),
+          attendanceStatus: form.attendanceStatus || "registered",
+          status: form.status || (isCreate ? "approved" : undefined),
           adminNotes: form.adminNotes,
-        });
+        };
+        updated = isCreate
+          ? await ApiService.createAdminVolunteer(payload)
+          : await ApiService.editAdminVolunteer(record.id, payload);
       } else {
-        updated = await ApiService.editAdminProject(record.id, {
+        const payload = {
           projectName: form.projectName,
           founderName: form.founderName,
           founderEmail: form.founderEmail,
           founderPhone: form.founderPhone,
           companyName: form.companyName,
-          industry: form.industry,
-          city: form.city,
+          industry: form.industry || "Technology",
+          city: form.city || "Port-au-Prince",
           developmentStage: form.developmentStage,
           financingPreference: form.financingPreference,
           investmentRequestedUsd: Number(form.investmentRequestedUsd || 0),
           businessDescription: form.businessDescription,
           score: form.score !== "" && form.score !== null && form.score !== undefined ? Number(form.score) : undefined,
-          status: form.status,
+          status: form.status || (isCreate ? "approved" : undefined),
           evaluatorNotes: form.evaluatorNotes,
-        });
+        };
+        updated = isCreate
+          ? await ApiService.createAdminProject(payload)
+          : await ApiService.editAdminProject(record.id, payload);
       }
 
       setConfirmOpen(false);
       onSaved(updated || form);
-      window.dispatchEvent(new CustomEvent("hbs:admin-data-mutated", { detail: { entityType } }));
-      notify(`${entityLabelMap[entityType]} updated in database and synced to user account.`);
+      window.dispatchEvent(new CustomEvent("hbs:admin-data-mutated", { detail: { entityType, mode } }));
+      notify(`${entityLabelMap[entityType]} ${isCreate ? "added" : "updated"} in database and synchronized.`);
       onClose();
     } catch (err: any) {
       setConfirmOpen(false);
@@ -226,7 +265,7 @@ export function AdminEntityEditor({
                 Admin Operations
               </span>
               <h4 style={{ margin: "2px 0 0", fontSize: 19, color: "var(--midnight)" }}>
-                Edit {entityLabelMap[entityType]}
+                {isCreate ? `Add New ${entityLabelMap[entityType]}` : `Edit ${entityLabelMap[entityType]}`}
               </h4>
             </div>
             <button
@@ -296,11 +335,31 @@ export function AdminEntityEditor({
                     ))}
                   </select>
                 </div>
+                {isCreate && (
+                  <div>
+                    <label style={LABEL_STYLE}>Initial Password (Optional)</label>
+                    <input
+                      type="password"
+                      minLength={8}
+                      placeholder="Leave blank to auto-generate secure password"
+                      style={INPUT_STYLE}
+                      value={form.password || ""}
+                      onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    />
+                  </div>
+                )}
               </>
             )}
 
             {entityType === "exhibitor" && (
               <>
+                <ImageUploaderField
+                  label="Exhibitor Logo"
+                  value={form.logoUrl || ""}
+                  onChange={(url) => setForm({ ...form, logoUrl: url })}
+                  adminFolder="exhibitor-logos"
+                  shape="logo"
+                />
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <div>
                     <label style={LABEL_STYLE}>Organization Name</label>
@@ -324,7 +383,7 @@ export function AdminEntityEditor({
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <div>
                     <label style={LABEL_STYLE}>Verification Status</label>
-                    <select style={INPUT_STYLE} value={form.status || "pending"} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                    <select style={INPUT_STYLE} value={form.status || (isCreate ? "verified" : "pending")} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                       <option value="pending">Pending</option>
                       <option value="verified">Verified</option>
                       <option value="rejected">Rejected</option>
@@ -343,11 +402,26 @@ export function AdminEntityEditor({
                   <label style={LABEL_STYLE}>Story / Pitch</label>
                   <textarea rows={3} style={INPUT_STYLE} value={form.story ?? form.description ?? ""} onChange={(e) => setForm({ ...form, story: e.target.value, description: e.target.value })} />
                 </div>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.isPublished)}
+                    onChange={(e) => setForm({ ...form, isPublished: e.target.checked })}
+                  />
+                  Publish on Public Website
+                </label>
               </>
             )}
 
             {entityType === "speaker" && (
               <>
+                <ImageUploaderField
+                  label="Professional Headshot Photo"
+                  value={form.photoUrl || ""}
+                  onChange={(url) => setForm({ ...form, photoUrl: url })}
+                  adminFolder="speaker-headshots"
+                  shape="portrait"
+                />
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <div>
                     <label style={LABEL_STYLE}>Full Name</label>
@@ -371,11 +445,11 @@ export function AdminEntityEditor({
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <div>
                     <label style={LABEL_STYLE}>Organization</label>
-                    <input style={INPUT_STYLE} value={form.organization || ""} onChange={(e) => setForm({ ...form, organization: e.target.value })} />
+                    <input required style={INPUT_STYLE} value={form.organization || ""} onChange={(e) => setForm({ ...form, organization: e.target.value })} />
                   </div>
                   <div>
                     <label style={LABEL_STYLE}>Position / Title</label>
-                    <input style={INPUT_STYLE} value={form.position || ""} onChange={(e) => setForm({ ...form, position: e.target.value })} />
+                    <input required style={INPUT_STYLE} value={form.position || ""} onChange={(e) => setForm({ ...form, position: e.target.value })} />
                   </div>
                 </div>
                 <div>
@@ -394,7 +468,7 @@ export function AdminEntityEditor({
                   </div>
                   <div>
                     <label style={LABEL_STYLE}>Status</label>
-                    <select style={INPUT_STYLE} value={String(form.status || "submitted").toLowerCase()} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                    <select style={INPUT_STYLE} value={String(form.status || (isCreate ? "approved" : "submitted")).toLowerCase()} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                       <option value="submitted">Submitted</option>
                       <option value="under_review">Under Review</option>
                       <option value="shortlisted">Shortlisted</option>
@@ -408,14 +482,33 @@ export function AdminEntityEditor({
                   <textarea rows={2} style={INPUT_STYLE} value={form.biography || ""} onChange={(e) => setForm({ ...form, biography: e.target.value })} />
                 </div>
                 <div>
+                  <label style={LABEL_STYLE}>LinkedIn / Profile URL</label>
+                  <input style={INPUT_STYLE} placeholder="https://linkedin.com/in/..." value={form.linkedinUrl || ""} onChange={(e) => setForm({ ...form, linkedinUrl: e.target.value })} />
+                </div>
+                <div>
                   <label style={LABEL_STYLE}>Admin Notes</label>
                   <textarea rows={2} style={INPUT_STYLE} value={form.adminNotes || ""} onChange={(e) => setForm({ ...form, adminNotes: e.target.value })} />
                 </div>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.isPublished)}
+                    onChange={(e) => setForm({ ...form, isPublished: e.target.checked })}
+                  />
+                  Publish on Public Website
+                </label>
               </>
             )}
 
             {entityType === "partner" && (
               <>
+                <ImageUploaderField
+                  label="Organization Logo"
+                  value={form.logoUrl || ""}
+                  onChange={(url) => setForm({ ...form, logoUrl: url })}
+                  adminFolder="partner-logos"
+                  shape="logo"
+                />
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <div>
                     <label style={LABEL_STYLE}>Organization Name</label>
@@ -453,14 +546,24 @@ export function AdminEntityEditor({
                     <input style={INPUT_STYLE} value={form.city || ""} onChange={(e) => setForm({ ...form, city: e.target.value })} />
                   </div>
                 </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <div>
+                    <label style={LABEL_STYLE}>Website</label>
+                    <input style={INPUT_STYLE} placeholder="https://www.organization.ht" value={form.websiteUrl || ""} onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })} />
+                  </div>
+                  <div>
+                    <label style={LABEL_STYLE}>Status</label>
+                    <select style={INPUT_STYLE} value={String(form.status || (isCreate ? "approved" : "submitted")).toLowerCase()} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                      <option value="submitted">Submitted</option>
+                      <option value="under_review">Under Review</option>
+                      <option value="approved">Approved</option>
+                      <option value="rejected">Rejected</option>
+                    </select>
+                  </div>
+                </div>
                 <div>
-                  <label style={LABEL_STYLE}>Status</label>
-                  <select style={INPUT_STYLE} value={String(form.status || "submitted").toLowerCase()} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                    <option value="submitted">Submitted</option>
-                    <option value="under_review">Under Review</option>
-                    <option value="approved">Approved</option>
-                    <option value="rejected">Rejected</option>
-                  </select>
+                  <label style={LABEL_STYLE}>Organization Description</label>
+                  <textarea rows={2} style={INPUT_STYLE} value={form.description || ""} onChange={(e) => setForm({ ...form, description: e.target.value })} />
                 </div>
                 <div>
                   <label style={LABEL_STYLE}>Partnership Objectives</label>
@@ -470,11 +573,26 @@ export function AdminEntityEditor({
                   <label style={LABEL_STYLE}>Admin Notes</label>
                   <textarea rows={2} style={INPUT_STYLE} value={form.adminNotes || ""} onChange={(e) => setForm({ ...form, adminNotes: e.target.value })} />
                 </div>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.isPublished)}
+                    onChange={(e) => setForm({ ...form, isPublished: e.target.checked })}
+                  />
+                  Publish on Public Website
+                </label>
               </>
             )}
 
             {entityType === "sponsor" && (
               <>
+                <ImageUploaderField
+                  label="Sponsor Logo"
+                  value={form.logoUrl || ""}
+                  onChange={(url) => setForm({ ...form, logoUrl: url })}
+                  adminFolder="sponsor-logos"
+                  shape="logo"
+                />
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <div>
                     <label style={LABEL_STYLE}>Company Name</label>
@@ -505,26 +623,47 @@ export function AdminEntityEditor({
                     <input type="number" style={INPUT_STYLE} value={form.budgetUsd ?? 0} onChange={(e) => setForm({ ...form, budgetUsd: Number(e.target.value) })} />
                   </div>
                 </div>
-                <div>
-                  <label style={LABEL_STYLE}>Status</label>
-                  <select style={INPUT_STYLE} value={String(form.status || "submitted").toLowerCase()} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                    <option value="submitted">Submitted</option>
-                    <option value="under_review">Under Review</option>
-                    <option value="approved">Approved</option>
-                    <option value="payment_pending">Pending Payment</option>
-                    <option value="paid">Paid</option>
-                    <option value="rejected">Rejected</option>
-                  </select>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <div>
+                    <label style={LABEL_STYLE}>Website</label>
+                    <input style={INPUT_STYLE} placeholder="https://..." value={form.websiteUrl || ""} onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })} />
+                  </div>
+                  <div>
+                    <label style={LABEL_STYLE}>Status</label>
+                    <select style={INPUT_STYLE} value={String(form.status || (isCreate ? "approved" : "submitted")).toLowerCase()} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                      <option value="submitted">Submitted</option>
+                      <option value="under_review">Under Review</option>
+                      <option value="approved">Approved</option>
+                      <option value="payment_pending">Pending Payment</option>
+                      <option value="paid">Paid</option>
+                      <option value="rejected">Rejected</option>
+                    </select>
+                  </div>
                 </div>
                 <div>
                   <label style={LABEL_STYLE}>Admin Notes</label>
                   <textarea rows={2} style={INPUT_STYLE} value={form.adminNotes || ""} onChange={(e) => setForm({ ...form, adminNotes: e.target.value })} />
                 </div>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.isPublished)}
+                    onChange={(e) => setForm({ ...form, isPublished: e.target.checked })}
+                  />
+                  Publish on Public Website
+                </label>
               </>
             )}
 
             {entityType === "volunteer" && (
               <>
+                <ImageUploaderField
+                  label="Volunteer Photo"
+                  value={form.photoUrl || ""}
+                  onChange={(url) => setForm({ ...form, photoUrl: url })}
+                  adminFolder="volunteer-photos"
+                  shape="portrait"
+                />
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <div>
                     <label style={LABEL_STYLE}>Full Name</label>
@@ -558,7 +697,7 @@ export function AdminEntityEditor({
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <div>
                     <label style={LABEL_STYLE}>Status</label>
-                    <select style={INPUT_STYLE} value={String(form.status || "submitted").toLowerCase()} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                    <select style={INPUT_STYLE} value={String(form.status || (isCreate ? "approved" : "submitted")).toLowerCase()} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                       <option value="submitted">Submitted</option>
                       <option value="under_review">Under Review</option>
                       <option value="approved">Approved</option>
@@ -641,7 +780,7 @@ export function AdminEntityEditor({
                 Cancel
               </button>
               <button type="submit" className="button small">
-                Save Changes
+                {isCreate ? "Create & Save" : "Save Changes"}
               </button>
             </div>
           </form>
@@ -650,10 +789,14 @@ export function AdminEntityEditor({
 
       <ConfirmActionModal
         open={confirmOpen}
-        title={`Confirm ${entityLabelMap[entityType]} Update`}
-        message={`Save these changes permanently and synchronize the linked HBS user account?`}
+        title={isCreate ? `Confirm New ${entityLabelMap[entityType]}` : `Confirm ${entityLabelMap[entityType]} Update`}
+        message={
+          isCreate
+            ? "Add this record permanently to Supabase and synchronize across dashboards and public directories?"
+            : "Save these changes permanently and synchronize the linked HBS user account?"
+        }
         detail="All changes are written to Supabase immediately, and user roles/profiles across Visitor, Exhibitor, Investor, and Admin dashboards stay in sync."
-        confirmLabel="Confirm & Save"
+        confirmLabel={isCreate ? "Confirm & Create" : "Confirm & Save"}
         busy={saving}
         onConfirm={handleConfirmedSave}
         onCancel={() => !saving && setConfirmOpen(false)}

@@ -27,11 +27,13 @@ export const speakerApplications = pgTable("speaker_applications", {
   assignedEventId: uuid("assigned_event_id").references(() => events.id),
   assignedSessionId: uuid("assigned_session_id").references(() => eventSchedules.id),
   adminNotes: text("admin_notes"),
+  isPublished: boolean("is_published").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
   index("speaker_app_email_idx").on(table.email),
   index("speaker_app_status_idx").on(table.status),
+  index("speaker_app_pub_idx").on(table.isPublished),
 ]);
 
 export const partnerApplications = pgTable("partner_applications", {
@@ -48,6 +50,7 @@ export const partnerApplications = pgTable("partner_applications", {
   partnershipObjectives: text("partnership_objectives").notNull(),
   proposedContribution: text("proposed_contribution").notNull(),
   preferredCities: text("preferred_cities").array(),
+  logoUrl: text("logo_url"),
   documentsUrl: text("documents_url"),
   status: text("status").default("submitted").notNull(), // submitted, under_review, more_info_needed, approved, rejected
   adminNotes: text("admin_notes"),
@@ -85,8 +88,11 @@ export const sponsorshipApplications = pgTable("sponsorship_applications", {
   customProposalRequested: boolean("custom_proposal_requested").default(false).notNull(),
   budgetUsd: integer("budget_usd"),
   brandingAssetsUrl: text("branding_assets_url"),
+  logoUrl: text("logo_url"),
+  websiteUrl: text("website_url"),
   status: text("status").default("submitted").notNull(), // submitted, under_review, approved, rejected, payment_pending, paid
   adminNotes: text("admin_notes"),
+  isPublished: boolean("is_published").default(false).notNull(),
   paymentOrderId: uuid("payment_order_id").references(() => paymentOrders.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -110,6 +116,7 @@ export const volunteerApplications = pgTable("volunteer_applications", {
   availability: text("availability").notNull(),
   motivation: text("motivation").notNull(),
   cvUrl: text("cv_url"),
+  photoUrl: text("photo_url"),
   status: text("status").default("submitted").notNull(), // submitted, under_review, approved, rejected
   assignedCity: text("assigned_city"),
   assignedRole: text("assigned_role"),
@@ -117,6 +124,7 @@ export const volunteerApplications = pgTable("volunteer_applications", {
   instructions: text("instructions"),
   attendanceStatus: text("attendance_status").default("registered").notNull(), // registered, checked_in, completed, no_show
   adminNotes: text("admin_notes"),
+  isPublished: boolean("is_published").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

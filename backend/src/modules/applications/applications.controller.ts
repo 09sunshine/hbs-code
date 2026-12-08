@@ -11,12 +11,13 @@ import {
   youthApplications,
   communitySubmissions,
 } from "../../database/schema/index.js";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and, inArray } from "drizzle-orm";
 import { sendSuccess } from "../../utils/response.js";
 import { AppError } from "../../errors/app-error.js";
 import { logger } from "../../config/logger.js";
 import { redisClient } from "../../config/redis.js";
 import { RolesService } from "../../services/roles.service.js";
+import { sanitizeMediaUrl, sanitizeExternalUrl } from "../../utils/url-sanitizer.js";
 
 // In-memory fallback stores
 export const memorySpeakersStore = new Map<string, any>();
@@ -58,13 +59,21 @@ export class ApplicationsController {
         availability,
       } = req.body;
 
-      const spkPosition = position || jobTitle;
-      const spkTopic = proposedTopic || topicTitle;
-      const spkSummary = presentationSummary || biography || bio;
-      const spkCity = city || preferredCity || "Port-au-Prince";
+      const spkPosition = String(position || jobTitle || "").trim();
+      const spkTopic = String(proposedTopic || topicTitle || "").trim();
+      const spkBiography = String(biography || bio || presentationSummary || "").trim();
+      const spkSummary = String(presentationSummary || biography || bio || "").trim();
+      const spkCity = String(city || preferredCity || "Port-au-Prince").trim();
+      const safePhotoUrl = sanitizeMediaUrl(photoUrl, "Professional headshot photo");
+      const safeLinkedinUrl = sanitizeExternalUrl(linkedinUrl, "LinkedIn / Portfolio URL");
+      const safeCvUrl = sanitizeExternalUrl(cvPortfolioUrl, "CV / Credentials link");
 
       if (!fullName || !email || !phone || !spkCity || !organization || !spkPosition || !spkTopic || !spkSummary) {
         throw AppError.badRequest("All core speaker application fields are required.");
+      }
+
+      if (!safePhotoUrl) {
+        throw AppError.badRequest("Professional headshot photo is mandatory for speaker applications.");
       }
 
       const isConnected = await checkDatabaseConnection();
@@ -75,24 +84,25 @@ export class ApplicationsController {
           .insert(speakerApplications)
           .values({
             userId: req.user?.id || null,
-            fullName,
+            fullName: String(fullName).trim(),
             email: email.toLowerCase().trim(),
-            phone,
-            country,
+            phone: String(phone).trim(),
+            country: String(country || "Haiti").trim(),
             city: spkCity,
-            organization,
+            organization: String(organization).trim(),
             position: spkPosition,
-            biography: spkSummary,
-            expertise: expertise || "",
+            biography: spkBiography,
+            expertise: expertise ? String(expertise).trim() : "",
             proposedTopic: spkTopic,
             presentationSummary: spkSummary,
             preferredCities: preferredCities || [spkCity],
             speakingFormat,
-            cvPortfolioUrl,
-            photoUrl,
-            linkedinUrl,
+            cvPortfolioUrl: safeCvUrl,
+            photoUrl: safePhotoUrl,
+            linkedinUrl: safeLinkedinUrl,
             availability,
             status: "submitted",
+            isPublished: false,
           })
           .returning();
         record = inserted;
@@ -100,24 +110,25 @@ export class ApplicationsController {
         record = {
           id: `spk_${Date.now()}`,
           userId: req.user?.id || null,
-          fullName,
+          fullName: String(fullName).trim(),
           email: email.toLowerCase().trim(),
-          phone,
-          country,
+          phone: String(phone).trim(),
+          country: String(country || "Haiti").trim(),
           city: spkCity,
-          organization,
+          organization: String(organization).trim(),
           position: spkPosition,
-          biography: spkSummary,
+          biography: spkBiography,
           expertise,
           proposedTopic: spkTopic,
           presentationSummary: spkSummary,
           preferredCities: preferredCities || [spkCity],
           speakingFormat,
-          cvPortfolioUrl,
-          photoUrl,
-          linkedinUrl,
+          cvPortfolioUrl: safeCvUrl,
+          photoUrl: safePhotoUrl,
+          linkedinUrl: safeLinkedinUrl,
           availability,
           status: "submitted",
+          isPublished: false,
           createdAt: new Date(),
         };
       }
@@ -149,17 +160,38 @@ export class ApplicationsController {
 
   static async getApprovedSpeakers(_req: Request, res: Response, next: NextFunction) {
     try {
+      res.setHeader("Cache-Control", "no-store, max-age=0");
       const isConnected = await checkDatabaseConnection();
       if (isConnected) {
         const list = await db
-          .select()
+          .select({
+            id: speakerApplications.id,
+            fullName: speakerApplications.fullName,
+            country: speakerApplications.country,
+            city: speakerApplications.city,
+            organization: speakerApplications.organization,
+            position: speakerApplications.position,
+            biography: speakerApplications.biography,
+            expertise: speakerApplications.expertise,
+            proposedTopic: speakerApplications.proposedTopic,
+            presentationSummary: speakerApplications.presentationSummary,
+            preferredCities: speakerApplications.preferredCities,
+            speakingFormat: speakerApplications.speakingFormat,
+            photoUrl: speakerApplications.photoUrl,
+            linkedinUrl: speakerApplications.linkedinUrl,
+            status: speakerApplications.status,
+            isPublished: speakerApplications.isPublished,
+            createdAt: speakerApplications.createdAt,
+          })
           .from(speakerApplications)
-          .where(eq(speakerApplications.status, "approved"))
+          .where(and(eq(speakerApplications.status, "approved"), eq(speakerApplications.isPublished, true)))
           .orderBy(desc(speakerApplications.createdAt));
         return sendSuccess(res, list);
       }
 
-      const memList = Array.from(memorySpeakersStore.values()).filter((s) => s.status === "approved");
+      const memList = Array.from(memorySpeakersStore.values()).filter(
+        (s) => String(s.status || "").toLowerCase() === "approved" && s.isPublished !== false,
+      );
       return sendSuccess(res, memList);
     } catch (err) {
       next(err);
@@ -186,6 +218,7 @@ export class ApplicationsController {
         partnershipObjectives,
         proposedContribution,
         preferredCities,
+        logoUrl,
         documentsUrl,
       } = req.body;
 
@@ -194,6 +227,9 @@ export class ApplicationsController {
       const pDesc = description || scopeOfCollaboration || "Institutional partnership proposal";
       const pObjectives = partnershipObjectives || scopeOfCollaboration || "Collaboration and growth";
       const pContribution = proposedContribution || scopeOfCollaboration || "Co-hosting sessions and regional support";
+      const safeLogoUrl = sanitizeMediaUrl(logoUrl, "Organization logo");
+      const safeWebsiteUrl = sanitizeExternalUrl(websiteUrl, "Website URL");
+      const safeDocumentsUrl = sanitizeExternalUrl(documentsUrl, "Documents URL");
 
       if (!organizationName || !contactName || !pEmail || !pPhone) {
         throw AppError.badRequest("All core partnership application fields are required.");
@@ -207,18 +243,19 @@ export class ApplicationsController {
           .insert(partnerApplications)
           .values({
             userId: req.user?.id || null,
-            organizationName,
+            organizationName: String(organizationName).trim(),
             organizationType,
-            websiteUrl,
-            contactName,
+            websiteUrl: safeWebsiteUrl,
+            contactName: String(contactName).trim(),
             email: pEmail,
             phone: pPhone,
-            city,
+            city: String(city || "Port-au-Prince").trim(),
             description: pDesc,
             partnershipObjectives: pObjectives,
             proposedContribution: pContribution,
             preferredCities: preferredCities || [city],
-            documentsUrl,
+            logoUrl: safeLogoUrl,
+            documentsUrl: safeDocumentsUrl,
             status: "submitted",
             isPublished: false,
           })
@@ -228,18 +265,19 @@ export class ApplicationsController {
         record = {
           id: `prt_${Date.now()}`,
           userId: req.user?.id || null,
-          organizationName,
+          organizationName: String(organizationName).trim(),
           organizationType,
-          websiteUrl,
-          contactName,
+          websiteUrl: safeWebsiteUrl,
+          contactName: String(contactName).trim(),
           email: pEmail,
           phone: pPhone,
-          city,
+          city: String(city || "Port-au-Prince").trim(),
           description: pDesc,
           partnershipObjectives: pObjectives,
           proposedContribution: pContribution,
           preferredCities: preferredCities || [city],
-          documentsUrl,
+          logoUrl: safeLogoUrl,
+          documentsUrl: safeDocumentsUrl,
           status: "submitted",
           isPublished: false,
           createdAt: new Date(),
@@ -273,17 +311,69 @@ export class ApplicationsController {
 
   static async getApprovedPartners(_req: Request, res: Response, next: NextFunction) {
     try {
+      res.setHeader("Cache-Control", "no-store, max-age=0");
       const isConnected = await checkDatabaseConnection();
       if (isConnected) {
         const list = await db
-          .select()
+          .select({
+            id: partnerApplications.id,
+            organizationName: partnerApplications.organizationName,
+            organizationType: partnerApplications.organizationType,
+            websiteUrl: partnerApplications.websiteUrl,
+            city: partnerApplications.city,
+            description: partnerApplications.description,
+            partnershipObjectives: partnerApplications.partnershipObjectives,
+            proposedContribution: partnerApplications.proposedContribution,
+            preferredCities: partnerApplications.preferredCities,
+            logoUrl: partnerApplications.logoUrl,
+            status: partnerApplications.status,
+            isPublished: partnerApplications.isPublished,
+            createdAt: partnerApplications.createdAt,
+          })
           .from(partnerApplications)
-          .where(eq(partnerApplications.isPublished, true))
+          .where(and(eq(partnerApplications.isPublished, true), eq(partnerApplications.status, "approved")))
           .orderBy(desc(partnerApplications.createdAt));
         return sendSuccess(res, list);
       }
 
-      const memList = Array.from(memoryPartnersStore.values()).filter((p) => p.isPublished || p.status === "approved");
+      const memList = Array.from(memoryPartnersStore.values()).filter(
+        (p) => p.isPublished && String(p.status || "").toLowerCase() === "approved",
+      );
+      return sendSuccess(res, memList);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getApprovedSponsors(_req: Request, res: Response, next: NextFunction) {
+    try {
+      res.setHeader("Cache-Control", "no-store, max-age=0");
+      const isConnected = await checkDatabaseConnection();
+      if (isConnected) {
+        const list = await db
+          .select({
+            id: sponsorshipApplications.id,
+            companyName: sponsorshipApplications.companyName,
+            tierName: sponsorshipApplications.tierName,
+            logoUrl: sponsorshipApplications.logoUrl,
+            brandingAssetsUrl: sponsorshipApplications.brandingAssetsUrl,
+            websiteUrl: sponsorshipApplications.websiteUrl,
+            status: sponsorshipApplications.status,
+            isPublished: sponsorshipApplications.isPublished,
+            createdAt: sponsorshipApplications.createdAt,
+          })
+          .from(sponsorshipApplications)
+          .where(
+            and(
+              eq(sponsorshipApplications.isPublished, true),
+              inArray(sponsorshipApplications.status, ["approved", "paid"]),
+            ),
+          )
+          .orderBy(desc(sponsorshipApplications.createdAt));
+        return sendSuccess(res, list);
+      }
+
+      const memList = Array.from(memorySponsorsStore.values()).filter((s) => s.isPublished);
       return sendSuccess(res, memList);
     } catch (err) {
       next(err);

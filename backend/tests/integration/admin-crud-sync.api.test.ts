@@ -106,6 +106,7 @@ describe("Admin Full CRUD & Bidirectional Account Sync Integration", () => {
         position: "CEO",
         proposedTopic: "Scaling Export Startups",
         presentationSummary: "Practical strategies for regional trade.",
+        photoUrl: "https://hbssummit.org/images/speaker.webp",
       });
     expect(spkRes.status).toBe(201);
     const speakerId = spkRes.body.data.id;

@@ -87,3 +87,15 @@ export const searchLimiter = rateLimit({
   },
 });
 
+export const mediaUploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === "test",
+  keyGenerator: (req) => req.user?.id || req.ip || "anon",
+  handler: (_req, _res, next) => {
+    next(new AppError("Too many media uploads. Please wait a few minutes and try again.", 429, "UPLOAD_RATE_LIMIT"));
+  },
+});
+

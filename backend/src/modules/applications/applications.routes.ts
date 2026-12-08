@@ -14,6 +14,7 @@ applicationsRouter.get("/partners", ApplicationsController.getApprovedPartners);
 
 // Sponsors
 applicationsRouter.get("/sponsors/packages", ApplicationsController.getSponsorshipPackages);
+applicationsRouter.get("/sponsors", ApplicationsController.getApprovedSponsors);
 applicationsRouter.post("/sponsors/apply", optionalAuthenticate, ApplicationsController.applySponsor);
 
 // Volunteers (New Feature)

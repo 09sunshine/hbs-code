@@ -37,6 +37,7 @@ describe("Complete Applications Lifecycle Integration Tests", () => {
         preferredCity: "Cap-Haïtien",
         track: "Technology & Infrastructure",
         bio: "Pioneer in renewable decentralized energy systems across Northern Haiti.",
+        photoUrl: "https://hbssummit.org/images/speaker.webp",
       });
 
     expect(res.status).toBe(201);

@@ -57,6 +57,7 @@ export const exhibitorProfiles = pgTable("exhibitor_profiles", {
   linkedinUrl: text("linkedin_url"),
   profileCompletion: integer("profile_completion").default(60).notNull(), // Percentage, e.g. 82
   verificationStatus: text("verification_status").default("pending").notNull(), // pending, verified, rejected
+  isPublished: boolean("is_published").default(true).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

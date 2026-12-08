@@ -1,4 +1,6 @@
 import { Request, Response, NextFunction } from "express";
+import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import { db, pool, checkDatabaseConnection } from "../../config/database.js";
 import {
   events,
@@ -6,7 +8,9 @@ import {
   venues,
   organizations,
   exhibitorProfiles,
+  businessCategories,
   users,
+  accounts,
   tickets,
   paymentOrders,
   speakerApplications,
@@ -29,6 +33,7 @@ import { memoryUserStore } from "../auth/auth.controller.js";
 import { redisClient } from "../../config/redis.js";
 import { RolesService } from "../../services/roles.service.js";
 import { isSingleAdminEmail } from "../../config/roles.js";
+import { sanitizeMediaUrl, sanitizeExternalUrl } from "../../utils/url-sanitizer.js";
 import { roleApplications, roleAuditLogs, roles, userRoles } from "../../database/schema/index.js";
 import {
   memorySpeakersStore,
@@ -51,6 +56,9 @@ export class AdminController {
       redisClient.incr("cache:v:admin"),
       redisClient.incr("cache:v:exhibitors"),
       redisClient.incr("cache:v:events"),
+      redisClient.incr("cache:v:speakers"),
+      redisClient.incr("cache:v:partners"),
+      redisClient.incr("cache:v:sponsors"),
       userId ? RolesService.invalidateUserAuthCache(userId) : Promise.resolve(),
     ]).catch(() => {});
   }
@@ -592,20 +600,25 @@ export class AdminController {
             email: organizations.email,
             phone: organizations.phone,
             website: organizations.website,
-            category: organizations.city,
+            category: businessCategories.name,
             city: organizations.city,
             logoUrl: organizations.logoUrl,
             pitch: exhibitorProfiles.pitch,
             story: exhibitorProfiles.story,
             status: exhibitorProfiles.verificationStatus,
+            isPublished: exhibitorProfiles.isPublished,
             description: exhibitorProfiles.story,
             createdAt: organizations.createdAt,
           })
           .from(exhibitorProfiles)
           .innerJoin(organizations, eq(exhibitorProfiles.organizationId, organizations.id))
+          .leftJoin(businessCategories, eq(exhibitorProfiles.categoryId, businessCategories.id))
           .orderBy(desc(organizations.createdAt));
 
-        return sendSuccess(res, rows);
+        return sendSuccess(
+          res,
+          rows.map((r) => ({ ...r, category: r.category || "General Business" })),
+        );
       }
 
       return sendSuccess(res, []);
@@ -645,7 +658,7 @@ export class AdminController {
         await Promise.all([
           db
             .update(exhibitorProfiles)
-            .set({ verificationStatus: "verified", updatedAt: new Date() })
+            .set({ verificationStatus: "verified", isPublished: true, updatedAt: new Date() })
             .where(eq(exhibitorProfiles.id, id)),
           db
             .update(organizations)
@@ -704,7 +717,7 @@ export class AdminController {
         await Promise.all([
           db
             .update(exhibitorProfiles)
-            .set({ verificationStatus: "rejected", updatedAt: new Date() })
+            .set({ verificationStatus: "rejected", isPublished: false, updatedAt: new Date() })
             .where(eq(exhibitorProfiles.id, id)),
           db
             .update(organizations)
@@ -753,9 +766,11 @@ export class AdminController {
           phone: organizations.phone,
           website: organizations.website,
           city: organizations.city,
+          logoUrl: organizations.logoUrl,
           pitch: exhibitorProfiles.pitch,
           story: exhibitorProfiles.story,
           status: exhibitorProfiles.verificationStatus,
+          isPublished: exhibitorProfiles.isPublished,
         })
         .from(exhibitorProfiles)
         .innerJoin(organizations, eq(exhibitorProfiles.organizationId, organizations.id))
@@ -765,7 +780,7 @@ export class AdminController {
       if (existing.length === 0) throw AppError.notFound("Exhibitor record not found.");
       const cur = existing[0];
 
-      const { name, city, email, phone, website, pitch, story, description, status } = req.body;
+      const { name, city, email, phone, website, logoUrl, pitch, story, description, status, isPublished } = req.body;
       const nextStatus = status !== undefined ? String(status).toLowerCase() : cur.status;
       if (!["pending", "verified", "rejected"].includes(nextStatus)) {
         throw AppError.badRequest("status must be 'pending', 'verified', or 'rejected'.");
@@ -775,9 +790,18 @@ export class AdminController {
       const nextCity = city !== undefined ? String(city).trim() || cur.city : cur.city;
       const nextEmail = email !== undefined ? String(email).trim().toLowerCase() || cur.email : cur.email;
       const nextPhone = phone !== undefined ? String(phone).trim() || null : cur.phone;
-      const nextWebsite = website !== undefined ? String(website).trim() || null : cur.website;
+      const nextWebsite = website !== undefined ? sanitizeExternalUrl(website, "Website URL") : cur.website;
+      const nextLogoUrl = logoUrl !== undefined ? sanitizeMediaUrl(logoUrl, "Exhibitor logo") : cur.logoUrl;
       const nextPitch = pitch !== undefined ? String(pitch).trim() : cur.pitch;
       const nextStory = (story ?? description) !== undefined ? String(story ?? description).trim() : cur.story;
+      const nextIsPublished =
+        isPublished !== undefined
+          ? Boolean(isPublished)
+          : nextStatus === "rejected"
+            ? false
+            : nextStatus === "verified" && status !== undefined
+              ? true
+              : cur.isPublished;
 
       await Promise.all([
         db
@@ -788,6 +812,7 @@ export class AdminController {
             email: nextEmail,
             phone: nextPhone,
             website: nextWebsite,
+            logoUrl: nextLogoUrl,
             bio: nextStory,
             isVerified: nextStatus === "verified",
             status: nextStatus === "rejected" ? "suspended" : "active",
@@ -800,6 +825,7 @@ export class AdminController {
             pitch: nextPitch,
             story: nextStory,
             verificationStatus: nextStatus,
+            isPublished: nextIsPublished,
             updatedAt: new Date(),
           })
           .where(eq(exhibitorProfiles.id, id)),
@@ -831,12 +857,148 @@ export class AdminController {
           email: nextEmail,
           phone: nextPhone,
           website: nextWebsite,
+          logoUrl: nextLogoUrl,
           pitch: nextPitch,
           story: nextStory,
           description: nextStory,
           status: nextStatus,
+          isPublished: nextIsPublished,
         },
         "Exhibitor updated and synced to user account.",
+      );
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Manually add a new Exhibitor organization & profile from Admin Dashboard and sync owner account
+   */
+  static async createExhibitor(req: Request, res: Response, next: NextFunction) {
+    try {
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const {
+        name,
+        ownerName,
+        email,
+        phone,
+        city = "Port-au-Prince",
+        website,
+        logoUrl,
+        pitch,
+        story,
+        description,
+        status = "verified",
+        isPublished = true,
+      } = req.body || {};
+
+      const cleanName = String(name || "").trim();
+      const cleanEmail = String(email || "").trim().toLowerCase();
+      if (!cleanName || !cleanEmail) {
+        throw AppError.badRequest("Organization name and email are required to add an exhibitor.");
+      }
+      const nextStatus = ["pending", "verified", "rejected"].includes(String(status).toLowerCase())
+        ? String(status).toLowerCase()
+        : "verified";
+      const safeWebsite = sanitizeExternalUrl(website, "Website URL");
+      const safeLogo = sanitizeMediaUrl(logoUrl, "Exhibitor logo");
+      const cleanCity = String(city || "Port-au-Prince").trim();
+      const cleanStory = String(story || description || `${cleanName} exhibits at Haitian Business Summit.`).trim();
+      const cleanPitch = String(pitch || `${cleanName} — HBS Featured Exhibitor`).trim();
+
+      let ownerId = await RolesService.findUserIdByUserOrEmail(undefined, cleanEmail);
+      if (!ownerId) {
+        ownerId = `usr_${crypto.randomUUID()}`;
+        const tempPasswordHash = await bcrypt.hash(crypto.randomBytes(24).toString("hex"), 10);
+        await db.insert(users).values({
+          id: ownerId,
+          name: String(ownerName || cleanName).trim(),
+          email: cleanEmail,
+          role: "EXHIBITOR",
+          status: "active",
+          phone: phone ? String(phone).trim() : null,
+          preferredLanguage: "en",
+        });
+        await Promise.all([
+          db.insert(accounts).values({
+            id: `acc_${crypto.randomUUID()}`,
+            accountId: cleanEmail,
+            providerId: "credential",
+            userId: ownerId,
+            password: tempPasswordHash,
+          }),
+          RolesService.ensureUserRoleRecord(ownerId, "VISITOR", req.user?.id),
+          RolesService.ensureUserRoleRecord(ownerId, "EXHIBITOR", req.user?.id),
+        ]);
+      }
+
+      const [org] = await db
+        .insert(organizations)
+        .values({
+          name: cleanName,
+          slug: `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-5)}`,
+          email: cleanEmail,
+          phone: phone ? String(phone).trim() : null,
+          website: safeWebsite,
+          city: cleanCity,
+          logoUrl: safeLogo,
+          bio: cleanStory,
+          isVerified: nextStatus === "verified",
+          status: nextStatus === "rejected" ? "suspended" : "active",
+          ownerId,
+        })
+        .returning();
+
+      const [profile] = await db
+        .insert(exhibitorProfiles)
+        .values({
+          organizationId: org.id,
+          pitch: cleanPitch,
+          story: cleanStory,
+          verificationStatus: nextStatus,
+          isPublished: nextStatus === "rejected" ? false : Boolean(isPublished),
+        })
+        .returning();
+
+      await RolesService.syncDomainLifecycleToUserAccount({
+        userId: ownerId,
+        email: cleanEmail,
+        name: String(ownerName || cleanName).trim(),
+        roleName: "EXHIBITOR",
+        lifecycle: nextStatus === "verified" ? "approve" : nextStatus === "rejected" ? "reject" : "update",
+        organization: cleanName,
+        city: cleanCity,
+        profileData: { pitch: cleanPitch, story: cleanStory },
+        actorUserId: req.user?.id,
+        ipAddress: req.ip,
+      });
+
+      await AdminController.bumpPlatformCaches(ownerId);
+
+      return sendSuccess(
+        res,
+        {
+          id: profile.id,
+          organizationId: org.id,
+          ownerId,
+          name: org.name,
+          category: "General Business",
+          city: org.city,
+          email: org.email,
+          phone: org.phone,
+          website: org.website,
+          logoUrl: org.logoUrl,
+          pitch: profile.pitch,
+          story: profile.story,
+          description: profile.story,
+          status: profile.verificationStatus,
+          isPublished: profile.isPublished,
+          createdAt: org.createdAt,
+        },
+        "Exhibitor added and synced with owner account.",
+        201,
       );
     } catch (err) {
       next(err);
@@ -1052,6 +1214,89 @@ export class AdminController {
   }
 
   /**
+   * Manually add a speaker from Admin Dashboard (published immediately by default) & sync user account
+   */
+  static async createSpeaker(req: Request, res: Response, next: NextFunction) {
+    try {
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const b = req.body || {};
+      const fullName = String(b.fullName || "").trim();
+      const email = String(b.email || "").trim().toLowerCase();
+      const phone = String(b.phone || "+509 3000 0000").trim();
+      const city = String(b.city || "Port-au-Prince").trim();
+      const organization = String(b.organization || "").trim();
+      const position = String(b.position || "Keynote Speaker").trim();
+      const proposedTopic = String(b.proposedTopic || "").trim();
+      const biography = String(b.biography || b.presentationSummary || "").trim();
+      const presentationSummary = String(b.presentationSummary || biography || proposedTopic).trim();
+
+      if (!fullName || !email || !organization || !proposedTopic) {
+        throw AppError.badRequest("Full name, email, organization, and topic are required.");
+      }
+
+      const safePhotoUrl = sanitizeMediaUrl(b.photoUrl, "Professional headshot photo");
+      const safeLinkedinUrl = sanitizeExternalUrl(b.linkedinUrl, "LinkedIn / Portfolio URL");
+      const nextStatus = b.status ? String(b.status).toLowerCase() : "approved";
+      const nextIsPublished =
+        b.isPublished !== undefined ? Boolean(b.isPublished) : nextStatus === "approved" || nextStatus === "assigned";
+
+      const linkedUserId = await RolesService.findUserIdByUserOrEmail(undefined, email);
+
+      const [created] = await db
+        .insert(speakerApplications)
+        .values({
+          userId: linkedUserId,
+          fullName,
+          email,
+          phone,
+          country: String(b.country || "Haiti").trim(),
+          city,
+          organization,
+          position,
+          biography,
+          expertise: String(b.expertise || position).trim(),
+          proposedTopic,
+          presentationSummary,
+          preferredCities: Array.isArray(b.preferredCities) ? b.preferredCities : [city],
+          speakingFormat: String(b.speakingFormat || "keynote").trim(),
+          photoUrl: safePhotoUrl,
+          linkedinUrl: safeLinkedinUrl,
+          availability: b.availability || "Confirmed by HBS Admin",
+          status: nextStatus,
+          isPublished: nextIsPublished,
+          adminNotes: b.adminNotes || null,
+        })
+        .returning();
+
+      memorySpeakersStore.set(created.id, created);
+
+      if (linkedUserId) {
+        const lifecycle = nextStatus === "approved" || nextStatus === "assigned" ? "approve" : nextStatus === "rejected" ? "reject" : "update";
+        await RolesService.syncDomainLifecycleToUserAccount({
+          userId: linkedUserId,
+          email,
+          name: fullName,
+          roleName: "SPEAKER",
+          lifecycle,
+          organization,
+          city,
+          profileData: { proposedTopic, speakingFormat: created.speakingFormat, position, photoUrl: created.photoUrl },
+          actorUserId: req.user?.id,
+          reviewNotes: created.adminNotes,
+          ipAddress: req.ip,
+        });
+      }
+
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, created, "Speaker added and synced.", 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
    * Update speaker application status & assignment
    */
   static async updateSpeakerStatus(req: Request, res: Response, next: NextFunction) {
@@ -1064,13 +1309,30 @@ export class AdminController {
       let targetRecord: any;
       if (isConnected && isUuid) {
         try {
+          const curRows = await db.select().from(speakerApplications).where(eq(speakerApplications.id, id)).limit(1);
+          const curStatus = String(curRows[0]?.status || "submitted").toLowerCase();
+          const nextStatus = status
+            ? status.toLowerCase()
+            : isPublished === true && ["submitted", "under_review", "shortlisted"].includes(curStatus)
+              ? "approved"
+              : curStatus;
+          const nextPublished =
+            isPublished !== undefined
+              ? Boolean(isPublished)
+              : nextStatus === "approved"
+                ? true
+                : nextStatus === "rejected"
+                  ? false
+                  : Boolean(curRows[0]?.isPublished);
+
           const [updated] = await db
             .update(speakerApplications)
             .set({
-              status: status ? status.toLowerCase() : "under_review",
+              status: nextStatus,
+              isPublished: nextPublished,
               adminNotes: adminNotes !== undefined ? adminNotes : undefined,
-              assignedEventId: assignedEventId || null,
-              assignedSessionId: assignedSessionId || null,
+              assignedEventId: assignedEventId !== undefined ? assignedEventId || null : undefined,
+              assignedSessionId: assignedSessionId !== undefined ? assignedSessionId || null : undefined,
               updatedAt: new Date(),
             })
             .where(eq(speakerApplications.id, id))
@@ -1084,8 +1346,9 @@ export class AdminController {
       if (!targetRecord) {
         const mem = memorySpeakersStore.get(id);
         if (mem) {
-          mem.status = status;
-          mem.adminNotes = adminNotes;
+          if (status) mem.status = status;
+          if (adminNotes !== undefined) mem.adminNotes = adminNotes;
+          if (isPublished !== undefined) mem.isPublished = Boolean(isPublished);
           targetRecord = mem;
         }
       }
@@ -1094,11 +1357,11 @@ export class AdminController {
         throw AppError.notFound("Speaker application not found.");
       }
 
-      const normalizedStatus = status ? status.toLowerCase() : "approved";
+      const normalizedStatus = String(status || targetRecord.status || "approved").toLowerCase();
       const enriched = {
         ...targetRecord,
         status: status || targetRecord.status || "APPROVED",
-        isPublished: isPublished !== undefined ? Boolean(isPublished) : normalizedStatus === "approved",
+        isPublished: isPublished !== undefined ? Boolean(isPublished) : Boolean(targetRecord.isPublished ?? (normalizedStatus === "approved")),
       };
       memorySpeakersStore.set(id, enriched);
       if (isConnected) {
@@ -1123,7 +1386,7 @@ export class AdminController {
         await AdminController.bumpPlatformCaches(targetRecord?.userId);
       }
 
-      return sendSuccess(res, enriched, `Speaker application updated to ${status}.`);
+      return sendSuccess(res, enriched, `Speaker updated successfully.`);
     } catch (err) {
       next(err);
     }
@@ -1145,6 +1408,17 @@ export class AdminController {
 
       const b = req.body || {};
       const nextStatus = b.status !== undefined ? String(b.status).toLowerCase() : cur.status;
+      const nextPhotoUrl = b.photoUrl !== undefined ? sanitizeMediaUrl(b.photoUrl, "Professional headshot photo") : cur.photoUrl;
+      const nextLinkedinUrl = b.linkedinUrl !== undefined ? sanitizeExternalUrl(b.linkedinUrl, "LinkedIn URL") : cur.linkedinUrl;
+      const nextPublished =
+        b.isPublished !== undefined
+          ? Boolean(b.isPublished)
+          : nextStatus === "rejected"
+            ? false
+            : nextStatus === "approved" && b.status !== undefined && cur.status !== "approved"
+              ? true
+              : cur.isPublished;
+
       const [updated] = await db
         .update(speakerApplications)
         .set({
@@ -1160,6 +1434,9 @@ export class AdminController {
           proposedTopic: b.proposedTopic !== undefined ? String(b.proposedTopic).trim() || cur.proposedTopic : cur.proposedTopic,
           presentationSummary: b.presentationSummary !== undefined ? String(b.presentationSummary).trim() : cur.presentationSummary,
           speakingFormat: b.speakingFormat !== undefined ? String(b.speakingFormat).trim() || cur.speakingFormat : cur.speakingFormat,
+          photoUrl: nextPhotoUrl,
+          linkedinUrl: nextLinkedinUrl,
+          isPublished: nextPublished,
           status: nextStatus,
           adminNotes: b.adminNotes !== undefined ? b.adminNotes : cur.adminNotes,
           updatedAt: new Date(),
@@ -1252,6 +1529,83 @@ export class AdminController {
   }
 
   /**
+   * Manually add a Partner from Admin Dashboard (published immediately by default) & sync user account
+   */
+  static async createPartner(req: Request, res: Response, next: NextFunction) {
+    try {
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const b = req.body || {};
+      const organizationName = String(b.organizationName || "").trim();
+      const contactName = String(b.contactName || organizationName).trim();
+      const email = String(b.email || "").trim().toLowerCase();
+
+      if (!organizationName || !email) {
+        throw AppError.badRequest("Organization name and email are required to add a partner.");
+      }
+
+      const safeLogoUrl = sanitizeMediaUrl(b.logoUrl, "Organization logo");
+      const safeWebsiteUrl = sanitizeExternalUrl(b.websiteUrl, "Website URL");
+      const nextStatus = b.status ? String(b.status).toLowerCase() : "approved";
+      const nextIsPublished = b.isPublished !== undefined ? Boolean(b.isPublished) : nextStatus === "approved";
+      const city = String(b.city || "Port-au-Prince").trim();
+
+      const linkedUserId = await RolesService.findUserIdByUserOrEmail(undefined, email);
+
+      const [created] = await db
+        .insert(partnerApplications)
+        .values({
+          userId: linkedUserId,
+          organizationName,
+          organizationType: String(b.organizationType || "corporate").trim(),
+          websiteUrl: safeWebsiteUrl,
+          contactName,
+          email,
+          phone: String(b.phone || "+509 3000 0000").trim(),
+          city,
+          description: String(b.description || `${organizationName} — Official HBS Strategic Partner.`).trim(),
+          partnershipObjectives: String(b.partnershipObjectives || "Strategic ecosystem collaboration across Haiti.").trim(),
+          proposedContribution: String(b.proposedContribution || "Institutional backing and business network engagement.").trim(),
+          preferredCities: Array.isArray(b.preferredCities) ? b.preferredCities : [city],
+          logoUrl: safeLogoUrl,
+          status: nextStatus,
+          isPublished: nextIsPublished,
+          adminNotes: b.adminNotes || null,
+        })
+        .returning();
+
+      memoryPartnersStore.set(created.id, created);
+
+      if (linkedUserId) {
+        const lifecycle = nextStatus === "approved" ? "approve" : nextStatus === "rejected" ? "reject" : "update";
+        await RolesService.syncDomainLifecycleToUserAccount({
+          userId: linkedUserId,
+          email,
+          name: contactName,
+          roleName: "PARTNER",
+          lifecycle,
+          organization: organizationName,
+          city,
+          profileData: {
+            organizationType: created.organizationType,
+            partnershipObjectives: created.partnershipObjectives,
+            logoUrl: created.logoUrl,
+          },
+          actorUserId: req.user?.id,
+          reviewNotes: created.adminNotes,
+          ipAddress: req.ip,
+        });
+      }
+
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, created, "Partner added and synced.", 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
    * Update partner application lifecycle
    */
   static async updatePartnerStatus(req: Request, res: Response, next: NextFunction) {
@@ -1264,12 +1618,28 @@ export class AdminController {
       let targetRecord: any;
       if (isConnected && isUuid) {
         try {
+          const curRows = await db.select().from(partnerApplications).where(eq(partnerApplications.id, id)).limit(1);
+          const curStatus = String(curRows[0]?.status || "submitted").toLowerCase();
+          const nextStatus = status
+            ? status.toLowerCase()
+            : isPublished === true && ["submitted", "under_review", "more_info_needed"].includes(curStatus)
+              ? "approved"
+              : curStatus;
+          const nextPublished =
+            isPublished !== undefined
+              ? Boolean(isPublished)
+              : nextStatus === "approved"
+                ? true
+                : nextStatus === "rejected"
+                  ? false
+                  : Boolean(curRows[0]?.isPublished);
+
           const [updated] = await db
             .update(partnerApplications)
             .set({
-              status: status ? status.toLowerCase() : "under_review",
+              status: nextStatus,
               adminNotes: adminNotes !== undefined ? adminNotes : undefined,
-              isPublished: isPublished !== undefined ? Boolean(isPublished) : undefined,
+              isPublished: nextPublished,
               updatedAt: new Date(),
             })
             .where(eq(partnerApplications.id, id))
@@ -1283,7 +1653,7 @@ export class AdminController {
       if (!targetRecord) {
         const mem = memoryPartnersStore.get(id);
         if (mem) {
-          mem.status = status;
+          if (status) mem.status = status;
           if (isPublished !== undefined) mem.isPublished = Boolean(isPublished);
           targetRecord = mem;
         }
@@ -1293,11 +1663,11 @@ export class AdminController {
         throw AppError.notFound("Partner application not found.");
       }
 
-      const normalizedStatus = status ? status.toLowerCase() : "approved";
+      const normalizedStatus = String(status || targetRecord.status || "approved").toLowerCase();
       const enriched = {
         ...targetRecord,
         status: status || targetRecord.status || "APPROVED",
-        isPublished: isPublished !== undefined ? Boolean(isPublished) : normalizedStatus === "approved",
+        isPublished: isPublished !== undefined ? Boolean(isPublished) : Boolean(targetRecord.isPublished ?? (normalizedStatus === "approved")),
       };
       memoryPartnersStore.set(id, enriched);
       if (isConnected) {
@@ -1321,7 +1691,7 @@ export class AdminController {
         await AdminController.bumpPlatformCaches(targetRecord?.userId);
       }
 
-      return sendSuccess(res, enriched, `Partner application updated to ${status}.`);
+      return sendSuccess(res, enriched, `Partner application updated successfully.`);
     } catch (err) {
       next(err);
     }
@@ -1343,12 +1713,24 @@ export class AdminController {
 
       const b = req.body || {};
       const nextStatus = b.status !== undefined ? String(b.status).toLowerCase() : cur.status;
+      const nextLogoUrl = b.logoUrl !== undefined ? sanitizeMediaUrl(b.logoUrl, "Organization logo") : cur.logoUrl;
+      const nextWebsiteUrl = b.websiteUrl !== undefined ? sanitizeExternalUrl(b.websiteUrl, "Website URL") : cur.websiteUrl;
+      const nextIsPublished =
+        b.isPublished !== undefined
+          ? Boolean(b.isPublished)
+          : nextStatus === "rejected"
+            ? false
+            : nextStatus === "approved" && b.status !== undefined && cur.status !== "approved"
+              ? true
+              : cur.isPublished;
+
       const [updated] = await db
         .update(partnerApplications)
         .set({
           organizationName: b.organizationName !== undefined ? String(b.organizationName).trim() || cur.organizationName : cur.organizationName,
           organizationType: b.organizationType !== undefined ? String(b.organizationType).trim() || cur.organizationType : cur.organizationType,
-          websiteUrl: b.websiteUrl !== undefined ? b.websiteUrl : cur.websiteUrl,
+          websiteUrl: nextWebsiteUrl,
+          logoUrl: nextLogoUrl,
           contactName: b.contactName !== undefined ? String(b.contactName).trim() || cur.contactName : cur.contactName,
           email: b.email !== undefined ? String(b.email).trim().toLowerCase() || cur.email : cur.email,
           phone: b.phone !== undefined ? String(b.phone).trim() || cur.phone : cur.phone,
@@ -1356,7 +1738,7 @@ export class AdminController {
           description: b.description !== undefined ? String(b.description).trim() : cur.description,
           partnershipObjectives: b.partnershipObjectives !== undefined ? String(b.partnershipObjectives).trim() : cur.partnershipObjectives,
           proposedContribution: b.proposedContribution !== undefined ? String(b.proposedContribution).trim() : cur.proposedContribution,
-          isPublished: b.isPublished !== undefined ? Boolean(b.isPublished) : nextStatus === "approved" ? true : nextStatus === "rejected" ? false : cur.isPublished,
+          isPublished: nextIsPublished,
           status: nextStatus,
           adminNotes: b.adminNotes !== undefined ? b.adminNotes : cur.adminNotes,
           updatedAt: new Date(),
@@ -1441,6 +1823,9 @@ export class AdminController {
             tierName: sponsorshipApplications.tierName,
             budgetUsd: sponsorshipApplications.budgetUsd,
             status: sponsorshipApplications.status,
+            isPublished: sponsorshipApplications.isPublished,
+            logoUrl: sponsorshipApplications.logoUrl,
+            websiteUrl: sponsorshipApplications.websiteUrl,
             customProposalRequested: sponsorshipApplications.customProposalRequested,
             brandingAssetsUrl: sponsorshipApplications.brandingAssetsUrl,
             adminNotes: sponsorshipApplications.adminNotes,
@@ -1460,22 +1845,99 @@ export class AdminController {
   }
 
   /**
+   * Manually add a Sponsor from Admin Dashboard & sync user account
+   */
+  static async createSponsor(req: Request, res: Response, next: NextFunction) {
+    try {
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const b = req.body || {};
+      const companyName = String(b.companyName || "").trim();
+      const contactName = String(b.contactName || companyName).trim();
+      const email = String(b.email || "").trim().toLowerCase();
+      if (!companyName || !email) {
+        throw AppError.badRequest("Company name and email are required to add a sponsor.");
+      }
+
+      const nextStatus = b.status ? String(b.status).toLowerCase() : "approved";
+      const nextIsPublished = b.isPublished !== undefined ? Boolean(b.isPublished) : ["approved", "paid"].includes(nextStatus);
+      const safeLogoUrl = sanitizeMediaUrl(b.logoUrl, "Sponsor logo");
+      const safeWebsiteUrl = sanitizeExternalUrl(b.websiteUrl, "Website URL");
+      const linkedUserId = await RolesService.findUserIdByUserOrEmail(undefined, email);
+
+      const [created] = await db
+        .insert(sponsorshipApplications)
+        .values({
+          userId: linkedUserId,
+          companyName,
+          contactName,
+          email,
+          phone: String(b.phone || "+509 3000 0000").trim(),
+          tierName: String(b.tierName || "Gold Sponsor").trim(),
+          budgetUsd: b.budgetUsd !== undefined ? Number(b.budgetUsd) || 0 : 10000,
+          brandingAssetsUrl: b.brandingAssetsUrl || safeLogoUrl || null,
+          logoUrl: safeLogoUrl,
+          websiteUrl: safeWebsiteUrl,
+          status: nextStatus,
+          isPublished: nextIsPublished,
+          adminNotes: b.adminNotes || null,
+        })
+        .returning();
+
+      memorySponsorsStore.set(created.id, created);
+      if (linkedUserId) {
+        const lifecycle = ["approved", "paid"].includes(nextStatus) ? "approve" : nextStatus === "rejected" ? "reject" : "update";
+        await RolesService.syncDomainLifecycleToUserAccount({
+          userId: linkedUserId,
+          email,
+          name: contactName,
+          roleName: "SPONSOR",
+          lifecycle,
+          organization: companyName,
+          profileData: { tierName: created.tierName, budgetUsd: created.budgetUsd, logoUrl: created.logoUrl },
+          actorUserId: req.user?.id,
+          reviewNotes: created.adminNotes,
+          ipAddress: req.ip,
+        });
+      }
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, created, "Sponsor added and synced.", 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
    * Update sponsorship status
    */
   static async updateSponsorStatus(req: Request, res: Response, next: NextFunction) {
     try {
       const id = String(req.params.id);
-      const { status, reviewStatus, paymentStatus, adminNotes } = req.body;
+      const { status, reviewStatus, paymentStatus, adminNotes, isPublished } = req.body;
       const isConnected = await checkDatabaseConnection();
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
       let targetRecord: any;
       if (isConnected && isUuid) {
         try {
+          const curRows = await db.select().from(sponsorshipApplications).where(eq(sponsorshipApplications.id, id)).limit(1);
+          const curStatus = String(curRows[0]?.status || "submitted").toLowerCase();
+          const nextStatus = (reviewStatus || status || (isPublished === true && ["submitted", "under_review"].includes(curStatus) ? "approved" : curStatus)).toLowerCase();
+          const nextPublished =
+            isPublished !== undefined
+              ? Boolean(isPublished)
+              : ["approved", "paid"].includes(nextStatus)
+                ? true
+                : nextStatus === "rejected"
+                  ? false
+                  : Boolean(curRows[0]?.isPublished);
+
           const [updated] = await db
             .update(sponsorshipApplications)
             .set({
-              status: (reviewStatus || status || "under_review").toLowerCase(),
+              status: nextStatus,
+              isPublished: nextPublished,
               adminNotes: adminNotes !== undefined ? adminNotes : undefined,
               updatedAt: new Date(),
             })
@@ -1546,6 +2008,17 @@ export class AdminController {
 
       const b = req.body || {};
       const nextStatus = b.status !== undefined ? String(b.status).toLowerCase() : cur.status;
+      const nextLogoUrl = b.logoUrl !== undefined ? sanitizeMediaUrl(b.logoUrl, "Sponsor logo") : cur.logoUrl;
+      const nextWebsiteUrl = b.websiteUrl !== undefined ? sanitizeExternalUrl(b.websiteUrl, "Website URL") : cur.websiteUrl;
+      const nextIsPublished =
+        b.isPublished !== undefined
+          ? Boolean(b.isPublished)
+          : nextStatus === "rejected"
+            ? false
+            : ["approved", "paid"].includes(nextStatus) && b.status !== undefined
+              ? true
+              : cur.isPublished;
+
       const [updated] = await db
         .update(sponsorshipApplications)
         .set({
@@ -1556,6 +2029,9 @@ export class AdminController {
           tierName: b.tierName !== undefined ? String(b.tierName).trim() || cur.tierName : cur.tierName,
           budgetUsd: b.budgetUsd !== undefined ? Number(b.budgetUsd) || 0 : cur.budgetUsd,
           brandingAssetsUrl: b.brandingAssetsUrl !== undefined ? b.brandingAssetsUrl : cur.brandingAssetsUrl,
+          logoUrl: nextLogoUrl,
+          websiteUrl: nextWebsiteUrl,
+          isPublished: nextIsPublished,
           status: nextStatus,
           adminNotes: b.adminNotes !== undefined ? b.adminNotes : cur.adminNotes,
           updatedAt: new Date(),
@@ -1638,22 +2114,105 @@ export class AdminController {
   }
 
   /**
+   * Manually add a Volunteer / Field Staff member from Admin Dashboard & sync user account
+   */
+  static async createVolunteer(req: Request, res: Response, next: NextFunction) {
+    try {
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const b = req.body || {};
+      const fullName = String(b.fullName || "").trim();
+      const email = String(b.email || "").trim().toLowerCase();
+      if (!fullName || !email) {
+        throw AppError.badRequest("Full name and email are required to add a volunteer.");
+      }
+
+      const safePhotoUrl = sanitizeMediaUrl(b.photoUrl, "Volunteer photo");
+      const preferredCity = String(b.preferredCity || b.assignedCity || "Cap-Haïtien").trim();
+      const nextStatus = b.status ? String(b.status).toLowerCase() : "approved";
+      const nextIsPublished = b.isPublished !== undefined ? Boolean(b.isPublished) : nextStatus === "approved";
+      const linkedUserId = await RolesService.findUserIdByUserOrEmail(undefined, email);
+
+      const [created] = await db
+        .insert(volunteerApplications)
+        .values({
+          userId: linkedUserId,
+          fullName,
+          email,
+          phone: String(b.phone || "+509 3000 0000").trim(),
+          cityOfResidence: String(b.cityOfResidence || preferredCity).trim(),
+          preferredCity,
+          assignedCity: b.assignedCity || preferredCity,
+          assignedRole: b.assignedRole || "coordination",
+          assignedShift: b.assignedShift || null,
+          skills: String(b.skills || "Event operations & delegate assistance").trim(),
+          experience: String(b.experience || "Added directly by HBS Admin").trim(),
+          availability: String(b.availability || "Full Summit").trim(),
+          motivation: String(b.motivation || "Community and summit support").trim(),
+          preferredRoles: Array.isArray(b.preferredRoles) ? b.preferredRoles : [b.assignedRole || "coordination"],
+          languages: Array.isArray(b.languages) ? b.languages : ["fr", "ht"],
+          photoUrl: safePhotoUrl,
+          attendanceStatus: String(b.attendanceStatus || "registered").trim(),
+          status: nextStatus,
+          isPublished: nextIsPublished,
+          adminNotes: b.adminNotes || null,
+        })
+        .returning();
+
+      memoryVolunteersStore.set(created.id, created);
+      if (linkedUserId) {
+        const lifecycle = nextStatus === "approved" ? "approve" : nextStatus === "rejected" ? "reject" : "update";
+        await RolesService.syncDomainLifecycleToUserAccount({
+          userId: linkedUserId,
+          email,
+          name: fullName,
+          roleName: "VOLUNTEER",
+          lifecycle,
+          city: created.assignedCity || created.preferredCity,
+          profileData: { assignedRole: created.assignedRole, assignedShift: created.assignedShift, skills: created.skills },
+          actorUserId: req.user?.id,
+          reviewNotes: created.adminNotes,
+          ipAddress: req.ip,
+        });
+      }
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, created, "Volunteer added and synced.", 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
    * Update volunteer status, role, shift, and instructions
    */
   static async updateVolunteerStatus(req: Request, res: Response, next: NextFunction) {
     try {
       const id = String(req.params.id);
-      const { status, assignedTrack, assignedCity, assignedRole, assignedShift, instructions, adminNotes, attendanceStatus } = req.body;
+      const { status, assignedTrack, assignedCity, assignedRole, assignedShift, instructions, adminNotes, attendanceStatus, isPublished } = req.body;
       const isConnected = await checkDatabaseConnection();
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
       let targetRecord: any;
       if (isConnected && isUuid) {
         try {
+          const curRows = await db.select().from(volunteerApplications).where(eq(volunteerApplications.id, id)).limit(1);
+          const curStatus = String(curRows[0]?.status || "submitted").toLowerCase();
+          const nextSt = status ? status.toLowerCase() : curStatus;
+          const nextPublished =
+            isPublished !== undefined
+              ? Boolean(isPublished)
+              : nextSt === "approved" && status !== undefined
+                ? true
+                : nextSt === "rejected"
+                  ? false
+                  : Boolean(curRows[0]?.isPublished);
+
           const [updated] = await db
             .update(volunteerApplications)
             .set({
-              status: status ? status.toLowerCase() : undefined,
+              status: nextSt,
+              isPublished: nextPublished,
               assignedCity: assignedCity !== undefined ? assignedCity : undefined,
               assignedRole: (assignedRole || assignedTrack) !== undefined ? (assignedRole || assignedTrack) : undefined,
               assignedShift: assignedShift !== undefined ? assignedShift : undefined,
@@ -1731,6 +2290,16 @@ export class AdminController {
 
       const b = req.body || {};
       const nextStatus = b.status !== undefined ? String(b.status).toLowerCase() : cur.status;
+      const safePhotoUrl = b.photoUrl !== undefined ? sanitizeMediaUrl(b.photoUrl, "Volunteer photo") : cur.photoUrl;
+      const nextIsPublished =
+        b.isPublished !== undefined
+          ? Boolean(b.isPublished)
+          : nextStatus === "rejected"
+            ? false
+            : nextStatus === "approved" && b.status !== undefined
+              ? true
+              : cur.isPublished;
+
       const [updated] = await db
         .update(volunteerApplications)
         .set({
@@ -1744,6 +2313,8 @@ export class AdminController {
           assignedShift: b.assignedShift !== undefined ? b.assignedShift : cur.assignedShift,
           availability: b.availability !== undefined ? String(b.availability).trim() || cur.availability : cur.availability,
           skills: b.skills !== undefined ? String(b.skills).trim() || cur.skills : cur.skills,
+          photoUrl: safePhotoUrl,
+          isPublished: nextIsPublished,
           attendanceStatus: b.attendanceStatus !== undefined ? String(b.attendanceStatus).trim() || cur.attendanceStatus : cur.attendanceStatus,
           status: nextStatus,
           adminNotes: b.adminNotes !== undefined ? b.adminNotes : cur.adminNotes,
@@ -1825,6 +2396,73 @@ export class AdminController {
         return sendSuccess(res, list);
       }
       return sendSuccess(res, Array.from(memoryProjectsStore.values()));
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Manually add a Project Submission from Admin Dashboard & sync founder account
+   */
+  static async createProject(req: Request, res: Response, next: NextFunction) {
+    try {
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const b = req.body || {};
+      const projectName = String(b.projectName || "").trim();
+      const founderName = String(b.founderName || "").trim();
+      const founderEmail = String(b.founderEmail || "").trim().toLowerCase();
+      if (!projectName || !founderName || !founderEmail) {
+        throw AppError.badRequest("Project name, founder name, and founder email are required.");
+      }
+
+      const nextStatus = b.status ? String(b.status).toLowerCase() : "approved";
+      const linkedUserId = await RolesService.findUserIdByUserOrEmail(undefined, founderEmail);
+
+      const [created] = await db
+        .insert(projectSubmissions)
+        .values({
+          userId: linkedUserId,
+          projectName,
+          founderName,
+          founderEmail,
+          founderPhone: String(b.founderPhone || "+509 3000 0000").trim(),
+          companyName: b.companyName || projectName,
+          industry: String(b.industry || "Technology").trim(),
+          city: String(b.city || "Port-au-Prince").trim(),
+          businessDescription: String(b.businessDescription || `${projectName} business submission`).trim(),
+          problem: String(b.problem || "Market infrastructure gap").trim(),
+          proposedSolution: String(b.proposedSolution || "Scalable enterprise solution").trim(),
+          targetMarket: String(b.targetMarket || "Haiti & Caribbean Diaspora").trim(),
+          revenueModel: String(b.revenueModel || "B2B & B2C Revenue").trim(),
+          investmentRequestedUsd: b.investmentRequestedUsd !== undefined ? Number(b.investmentRequestedUsd) || 0 : 25000,
+          useOfFunds: String(b.useOfFunds || "Operations and growth").trim(),
+          score: b.score !== undefined && b.score !== "" ? Number(b.score) : null,
+          evaluatorNotes: b.evaluatorNotes || null,
+          status: nextStatus,
+        })
+        .returning();
+
+      memoryProjectsStore.set(created.id, created);
+      if (linkedUserId) {
+        const lifecycle = ["approved", "shortlisted"].includes(nextStatus) ? "approve" : nextStatus === "rejected" ? "reject" : "update";
+        await RolesService.syncDomainLifecycleToUserAccount({
+          userId: linkedUserId,
+          email: founderEmail,
+          name: founderName,
+          roleName: "FOUNDER",
+          lifecycle,
+          organization: created.projectName,
+          city: created.city,
+          profileData: { industry: created.industry, investmentRequestedUsd: created.investmentRequestedUsd, score: created.score },
+          actorUserId: req.user?.id,
+          reviewNotes: created.evaluatorNotes,
+          ipAddress: req.ip,
+        });
+      }
+      await AdminController.bumpPlatformCaches(linkedUserId);
+      return sendSuccess(res, created, "Project submission added and synced.", 201);
     } catch (err) {
       next(err);
     }
@@ -2625,6 +3263,83 @@ export class AdminController {
       memoryUserStore.delete(target.email.toLowerCase());
 
       return sendSuccess(res, { deleted: true, userId, email: target.email }, "Participant account deleted permanently.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Manually create a Participant / User account from Admin Dashboard with assigned roles
+   */
+  static async createUser(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (!req.user || !isSingleAdminEmail(req.user.email)) {
+        throw AppError.forbidden("Only the designated HBS Platform Administrator can create member accounts.");
+      }
+
+      const b = req.body || {};
+      const name = String(b.name || "").trim();
+      const email = String(b.email || "").trim().toLowerCase();
+      if (!name || !email) {
+        throw AppError.badRequest("Full name and email are required.");
+      }
+
+      const existing = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+      if (existing.length > 0) {
+        throw AppError.conflict("A user with this email already exists.");
+      }
+
+      const requestedRoles = Array.isArray(b.roles)
+        ? b.roles.map((r: any) => String(r).trim().toUpperCase()).filter((r: string) => r && r !== "ADMIN" && r !== "SUPER_ADMIN")
+        : [];
+      const sanitizedRoles = Array.from(new Set(["VISITOR", ...requestedRoles]));
+      const primaryRole = b.role && sanitizedRoles.includes(String(b.role).toUpperCase())
+        ? String(b.role).toUpperCase()
+        : (requestedRoles[0] || "VISITOR");
+
+      const userId = `usr_${crypto.randomUUID()}`;
+      const rawPassword = typeof b.password === "string" && b.password.length >= 8
+        ? b.password
+        : crypto.randomBytes(18).toString("hex");
+      const passwordHash = await bcrypt.hash(rawPassword, 10);
+
+      await db.insert(users).values({
+        id: userId,
+        name,
+        email,
+        role: primaryRole,
+        status: b.status === "suspended" ? "suspended" : "active",
+        phone: b.phone ? String(b.phone).trim() : null,
+        preferredLanguage: "en",
+      });
+
+      await db.insert(accounts).values({
+        id: `acc_${crypto.randomUUID()}`,
+        accountId: email,
+        providerId: "credential",
+        userId,
+        password: passwordHash,
+      });
+
+      for (const rCode of sanitizedRoles) {
+        await RolesService.ensureUserRoleRecord(userId, rCode, req.user.id);
+      }
+
+      await AdminController.bumpPlatformCaches(userId);
+      return sendSuccess(
+        res,
+        {
+          id: userId,
+          name,
+          email,
+          phone: b.phone ? String(b.phone).trim() : null,
+          role: primaryRole,
+          roles: sanitizedRoles,
+          status: b.status === "suspended" ? "suspended" : "active",
+        },
+        "Participant account created and roles assigned.",
+        201,
+      );
     } catch (err) {
       next(err);
     }

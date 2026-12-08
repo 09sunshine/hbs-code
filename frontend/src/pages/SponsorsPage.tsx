@@ -1,12 +1,14 @@
-import React, { useState } from "react";
-import { Award, CheckCircle2, ArrowRight, Sparkles, DollarSign } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { Award, CheckCircle2, ArrowRight, Sparkles, DollarSign, ExternalLink } from "lucide-react";
 import { ApiService } from "../services/api.service";
 import { getCurrentLanguage, translate } from "../i18n";
+import { ImageUploaderField, safeExternalUrl, usePublicDirectorySync } from "../components/ImageUploaderField";
 
 export function SponsorsPage() {
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [selectedTier, setSelectedTier] = useState<string>("PLATINUM_SPONSOR");
+  const [publishedSponsors, setPublishedSponsors] = useState<any[]>([]);
 
   const [formData, setFormData] = useState({
     companyName: "",
@@ -17,7 +19,21 @@ export function SponsorsPage() {
     customProposalRequested: false,
     budgetUsd: 15000,
     brandingAssetsUrl: "",
+    logoUrl: "",
   });
+
+  const loadSponsors = useCallback(async (forceRefresh = false) => {
+    try {
+      const res: any = await ApiService.getApprovedSponsors(forceRefresh);
+      if (Array.isArray(res)) setPublishedSponsors(res);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    loadSponsors(true);
+  }, [loadSponsors]);
+
+  usePublicDirectorySync(() => loadSponsors(true));
 
   const packages = [
     {
@@ -243,6 +259,57 @@ export function SponsorsPage() {
         })}
       </div>
 
+      {/* Published Corporate Sponsors Showcase (Synced Live with Admin) */}
+      {publishedSponsors.length > 0 && (
+        <div style={{ marginBottom: 48 }}>
+          <h2 style={{ textAlign: "center", fontSize: 24, margin: "0 0 20px", color: "var(--midnight)" }}>
+            Official Summit Sponsors
+          </h2>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 18 }}>
+            {publishedSponsors.map((sp: any, i: number) => {
+              const safeSite = safeExternalUrl(sp.websiteUrl);
+              return (
+                <div
+                  key={sp.id || i}
+                  style={{
+                    background: "#fff",
+                    border: "1px solid #eae5db",
+                    borderRadius: 14,
+                    padding: 18,
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    textAlign: "center",
+                    gap: 10,
+                  }}
+                >
+                  {(sp.logoUrl || sp.brandingAssetsUrl) ? (
+                    <img
+                      src={sp.logoUrl || sp.brandingAssetsUrl}
+                      alt={sp.companyName}
+                      style={{ height: 64, maxWidth: "100%", objectFit: "contain" }}
+                    />
+                  ) : (
+                    <div style={{ width: 54, height: 54, borderRadius: 12, background: "#0a1128", color: "#d4af37", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 18 }}>
+                      {String(sp.companyName || "S").slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <b style={{ fontSize: 15, color: "var(--midnight)" }}>{sp.companyName}</b>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: "var(--crimson)", textTransform: "uppercase" }}>
+                    {sp.tierName}
+                  </span>
+                  {safeSite && (
+                    <a href={safeSite} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: "var(--midnight)", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      Website <ExternalLink size={11} />
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Sponsorship Application Form */}
       <div id="sponsor-form" style={{ maxWidth: 760, margin: "0 auto", background: "#fff", borderRadius: 16, padding: "36px 32px", border: "1px solid #eae5db" }}>
         {submitted ? (
@@ -335,6 +402,15 @@ export function SponsorsPage() {
                   />
                 </div>
               </div>
+
+              <ImageUploaderField
+                label="Company Logo"
+                hint="Upload your official corporate logo (PNG, JPG, JPEG, WebP, max 2MB)."
+                value={formData.logoUrl}
+                onChange={(url) => setFormData({ ...formData, logoUrl: url, brandingAssetsUrl: url || formData.brandingAssetsUrl })}
+                purpose="sponsor-logo"
+                shape="logo"
+              />
 
               <div>
                 <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Company Branding Assets / Logo URL</label>

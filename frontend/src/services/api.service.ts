@@ -121,9 +121,12 @@ export const ApiService = {
   },
 
   // Exhibitors
-  async getExhibitors(params: Record<string, string> = {}) {
+  async getExhibitors(params: Record<string, string> = {}, forceRefresh = false) {
     const query = new URLSearchParams(params).toString();
-    return apiRequest(`/exhibitors${query ? `?${query}` : ""}`);
+    return apiRequest(`/exhibitors${query ? `?${query}` : ""}`, {
+      cacheTtlMs: 10_000,
+      skipCache: forceRefresh,
+    });
   },
 
   async getExhibitorById(id: string) {
@@ -387,6 +390,31 @@ export const ApiService = {
     });
   },
 
+  // Media Uploads
+  async uploadApplicationMedia(payload: {
+    purpose: "speaker-headshot" | "partner-logo" | "sponsor-logo" | "exhibitor-logo" | "volunteer-photo";
+    base64Data: string;
+    fileName: string;
+    mimeType: string;
+  }) {
+    return apiRequest("/uploads/application-media", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async uploadImage(payload: {
+    folder?: string;
+    base64Data: string;
+    fileName: string;
+    mimeType: string;
+  }) {
+    return apiRequest("/uploads/image", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
   // Speaker Applications & Directory
   async applySpeaker(data: any) {
     return apiRequest("/speakers/apply", {
@@ -395,8 +423,8 @@ export const ApiService = {
     });
   },
 
-  async getApprovedSpeakers() {
-    return apiRequest("/speakers", { cacheTtlMs: 45_000 });
+  async getApprovedSpeakers(forceRefresh = false) {
+    return apiRequest("/speakers", { cacheTtlMs: 10_000, skipCache: forceRefresh });
   },
 
   // Partner Applications & Directory
@@ -407,13 +435,17 @@ export const ApiService = {
     });
   },
 
-  async getApprovedPartners() {
-    return apiRequest("/partners", { cacheTtlMs: 45_000 });
+  async getApprovedPartners(forceRefresh = false) {
+    return apiRequest("/partners", { cacheTtlMs: 10_000, skipCache: forceRefresh });
   },
 
   // Sponsorship Packages & Applications
   async getSponsorshipPackages() {
     return apiRequest("/sponsors/packages");
+  },
+
+  async getApprovedSponsors(forceRefresh = false) {
+    return apiRequest("/sponsors", { cacheTtlMs: 10_000, skipCache: forceRefresh });
   },
 
   async applySponsor(data: any) {
@@ -672,6 +704,70 @@ export const ApiService = {
   async deleteAdminRoleApplication(id: string) {
     const res = await apiRequest(`/admin/role-applications/${id}`, {
       method: "DELETE",
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  // Admin Manual Member Creation
+  async createAdminSpeaker(data: any) {
+    const res = await apiRequest("/admin/speakers", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async createAdminPartner(data: any) {
+    const res = await apiRequest("/admin/partners", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async createAdminExhibitor(data: any) {
+    const res = await apiRequest("/admin/exhibitors", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async createAdminSponsor(data: any) {
+    const res = await apiRequest("/admin/sponsors", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async createAdminVolunteer(data: any) {
+    const res = await apiRequest("/admin/volunteers", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async createAdminProject(data: any) {
+    const res = await apiRequest("/admin/projects", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async createAdminUser(data: any) {
+    const res = await apiRequest("/admin/users", {
+      method: "POST",
+      body: JSON.stringify(data),
     });
     invalidateApiCache();
     return res;

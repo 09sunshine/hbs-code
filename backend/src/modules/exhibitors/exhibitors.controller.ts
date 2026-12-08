@@ -10,7 +10,7 @@ import {
   events,
   paymentOrders,
 } from "../../database/schema/index.js";
-import { eq, desc, sql } from "drizzle-orm";
+import { eq, desc, sql, and, ne } from "drizzle-orm";
 import { sendSuccess } from "../../utils/response.js";
 import { AppError } from "../../errors/app-error.js";
 import { redisClient } from "../../config/redis.js";
@@ -35,6 +35,7 @@ export class ExhibitorsController {
    */
   static async listExhibitors(req: Request, res: Response, next: NextFunction) {
     try {
+      res.setHeader("Cache-Control", "no-store, max-age=0");
       const { search, category, city, verified } = req.query as Record<string, string>;
       const cacheVersion = (await redisClient.get("cache:v:exhibitors")) || "1";
       const cacheKey = `exhibitors:v${cacheVersion}:${JSON.stringify(req.query)}`;
@@ -50,15 +51,19 @@ export class ExhibitorsController {
           .select({
             id: exhibitorProfiles.id,
             name: organizations.name,
-            category: organizations.city,
+            category: businessCategories.name,
             city: organizations.city,
+            website: organizations.website,
             image: organizations.logoUrl,
             copy: exhibitorProfiles.pitch,
             story: exhibitorProfiles.story,
+            isPublished: exhibitorProfiles.isPublished,
             isVerified: sql<boolean>`${exhibitorProfiles.verificationStatus} = 'verified'`,
           })
           .from(exhibitorProfiles)
           .innerJoin(organizations, eq(exhibitorProfiles.organizationId, organizations.id))
+          .leftJoin(businessCategories, eq(exhibitorProfiles.categoryId, businessCategories.id))
+          .where(and(eq(exhibitorProfiles.isPublished, true), ne(organizations.status, "suspended")))
           .orderBy(desc(organizations.createdAt));
 
         let items = rows.map((r) => ({
@@ -66,9 +71,11 @@ export class ExhibitorsController {
           name: r.name,
           category: r.category || "General Business",
           city: r.city || "Port-au-Prince",
+          website: r.website,
           image: r.image || "/images/artisan.webp",
           copy: r.copy || "Enterprise showcase at Haitian Business Summit.",
           story: r.story || "Registered exhibitor partnering with HBS.",
+          isPublished: r.isPublished,
           isVerified: r.isVerified,
         }));
 
