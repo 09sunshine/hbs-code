@@ -17,6 +17,7 @@ import { AppError } from "../../errors/app-error.js";
 import { logger } from "../../config/logger.js";
 import { db, checkDatabaseConnection } from "../../config/database.js";
 import { events, paymentOrders, sponsorshipPackages, vipExperiences } from "../../database/schema/index.js";
+import { SettingsService } from "../../services/settings.service.js";
 import { desc, eq } from "drizzle-orm";
 
 export { paymentOrdersLedger };
@@ -72,6 +73,7 @@ export class PaymentsController {
         orderType = "TICKET",
         eventId,
         eventSlug,
+        projectId,
         boothNumber,
         experienceId,
         slug,
@@ -235,6 +237,12 @@ export class PaymentsController {
           authoritativeUsd = orderType === "AFTER_PARTY" ? 65 : 150;
         }
         conversion = await CurrencyService.convertUsdToHtg(authoritativeUsd);
+      } else if (orderType === "PITCH_SUBMISSION") {
+        const authoritativeUsd = await SettingsService.getPitchFeeUsd();
+        if (authoritativeUsd <= 0) {
+          throw AppError.badRequest("Project pitch submissions are currently free; no payment is required.");
+        }
+        conversion = await CurrencyService.convertUsdToHtg(authoritativeUsd);
       } else if (orderType === "B2B_MEETING") {
         if (!clientAmount || !Number.isFinite(Number(clientAmount)) || Number(clientAmount) <= 0) {
           throw AppError.badRequest("Valid positive B2B fee amount is required.");
@@ -300,6 +308,7 @@ export class PaymentsController {
         internalReference,
         orderNumber,
         orderType,
+        targetId: projectId || eventId || experienceId || undefined,
         userId: req.user?.id || "guest",
         payerEmail: req.user?.email,
         payerPhone: normalizeHaitianPhone(phoneNumber) || undefined,
@@ -316,6 +325,7 @@ export class PaymentsController {
         metadata: {
           previous_references: previousRefs,
           previous_order_ids: [],
+          projectId: projectId || undefined,
           description: description || `HBS Summit Order ${orderNumber}`,
           isUssd: gatewayResult.isUssd,
           ussdInstructions: gatewayResult.ussdInstructions,

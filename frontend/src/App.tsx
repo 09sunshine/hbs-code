@@ -3680,6 +3680,7 @@ function DashboardPlaceholder({
     run: () => Promise<void>;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [pitchFeeInput, setPitchFeeInput] = useState<string>("10");
   const items = searchQuery.trim()
     ? rawItems.filter((item) =>
         JSON.stringify(item).toLowerCase().includes(searchQuery.trim().toLowerCase()),
@@ -3809,6 +3810,15 @@ function DashboardPlaceholder({
     };
 
     loadData();
+    if (title === "Projects" && role === "admin") {
+      ApiService.getAdminPitchFee()
+        .then((res: any) => {
+          if (isMounted && res && typeof res.feeUsd === "number") {
+            setPitchFeeInput(String(res.feeUsd));
+          }
+        })
+        .catch(() => {});
+    }
 
     return () => {
       isMounted = false;
@@ -5335,6 +5345,14 @@ function DashboardPlaceholder({
                             Mark Paid
                           </button>
                         )}
+                        {st !== "rejected" && (
+                          <button
+                            onClick={() => handleUpdateSponsor(s, { reviewStatus: "REJECTED", status: "rejected", isPublished: false }, "Sponsor application rejected.")}
+                            style={{ background: "transparent", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
+                          >
+                            Reject
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setEditingEntity({ type: "sponsor", mode: "edit", record: s })}
@@ -5534,20 +5552,56 @@ function DashboardPlaceholder({
       return <SkeletonTable columns={6} rows={5} />;
     }
 
-    const handleScoreProject = (p: any, score: number, status: string) => {
+    const handleScoreProject = (p: any, score: number | undefined, status: string) => {
       const nextSt = status.toLowerCase();
       setConfirmAction({
-        title: "Confirm Project Evaluation Update",
-        message: `Set "${p.projectName || p.projectTitle}" score to ${score}/100 and status to ${status}?`,
+        title: nextSt === "approved" ? "Confirm Project Approval" : nextSt === "rejected" ? "Reject Project Submission?" : "Confirm Project Evaluation Update",
+        message: score !== undefined
+          ? `Set "${p.projectName || p.projectTitle}" score to ${score}/100 and status to ${nextSt.toUpperCase()}?`
+          : `Update "${p.projectName || p.projectTitle}" status to ${nextSt.toUpperCase()}?`,
         detail: "Updates Supabase permanently and synchronizes the FOUNDER role onto the founder's user account & Investor dealflow.",
-        confirmLabel: "Confirm Evaluation",
+        danger: nextSt === "rejected",
+        confirmLabel: nextSt === "approved" ? "Confirm Approve" : "Confirm Update",
         run: async () => {
           try {
-            await ApiService.updateAdminProject(p.id, { evaluationScore: score, score, status });
-            setItems((prev) => prev.map((x) => (x.id === p.id ? { ...x, score, evaluationScore: score, status: nextSt } : x)));
-            notify(`Project score updated to ${score}/100 and marked as ${status}.`);
+            await ApiService.updateAdminProject(p.id, {
+              ...(score !== undefined ? { evaluationScore: score, score } : {}),
+              status,
+            });
+            setItems((prev) =>
+              prev.map((x) =>
+                x.id === p.id
+                  ? { ...x, ...(score !== undefined ? { score, evaluationScore: score } : {}), status: nextSt }
+                  : x,
+              ),
+            );
+            notify(`Project ${nextSt === "approved" ? "approved" : `marked as ${nextSt}`} and synced.`);
           } catch (err: any) {
             notify(err.message || "Failed to update project", "error");
+          }
+        },
+      });
+    };
+
+    const handleSavePitchFee = (e: React.FormEvent) => {
+      e.preventDefault();
+      const parsed = Math.round(Number(pitchFeeInput));
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000) {
+        notify("Please enter a valid fee between $0 and $10,000 USD.", "error");
+        return;
+      }
+      setConfirmAction({
+        title: "Confirm Project Pitch Fee Update",
+        message: `Update the public Project Pitch submission fee to $${parsed} USD?`,
+        detail: "Updates Supabase permanently and immediately syncs the checkout price across the Pitch page and server payment pricing.",
+        confirmLabel: "Confirm & Save Fee",
+        run: async () => {
+          try {
+            const res: any = await ApiService.updateAdminPitchFee(parsed);
+            setPitchFeeInput(String(res?.feeUsd ?? parsed));
+            notify(`Project pitch fee updated to $${res?.feeUsd ?? parsed} USD.`);
+          } catch (err: any) {
+            notify(err.message || "Failed to update pitch fee.", "error");
           }
         },
       });
@@ -5585,21 +5639,66 @@ function DashboardPlaceholder({
               setEditingEntity({
                 type: "project",
                 mode: "create",
-                record: { city: "Port-au-Prince", industry: "Technology", investmentRequestedUsd: 25000, status: "approved" },
+                record: { city: "Port-au-Prince", industry: "Technology", investmentRequestedUsd: 25000, submissionFeeUsd: Number(pitchFeeInput) || 10, paymentStatus: "paid", status: "approved" },
               })
             }
           >
             <Plus size={14} /> Add Project
           </button>
         </div>
+
+        {/* Modifiable Project Pitch Submission Fee Control */}
+        <form
+          onSubmit={handleSavePitchFee}
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            background: "#faf8f5",
+            border: "1px solid #e7ded2",
+            borderRadius: 12,
+            padding: "14px 16px",
+            marginBottom: 18,
+          }}
+        >
+          <div>
+            <b style={{ fontSize: 14, color: "var(--midnight)", display: "block" }}>
+              Project Pitch Submission Fee (USD)
+            </b>
+            <small style={{ color: "#666" }}>
+              Set $10 USD by default or adjust anytime. Applies live on the public Pitch page and payment checkout.
+            </small>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ fontWeight: 700, color: "var(--midnight)" }}>$</span>
+            <input
+              type="number"
+              min={0}
+              max={10000}
+              required
+              value={pitchFeeInput}
+              onChange={(e) => setPitchFeeInput(e.target.value)}
+              aria-label="Pitch Submission Fee USD"
+              style={{ width: 96, padding: "8px 10px", borderRadius: 8, border: "1px solid #ccc", fontWeight: 700, textAlign: "right" }}
+            />
+            <span style={{ fontSize: 12, fontWeight: 600, color: "#666" }}>USD</span>
+            <button type="submit" className="button small">
+              Save Fee
+            </button>
+          </div>
+        </form>
+
         {items.length > 0 ? (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", minWidth: 700, borderCollapse: "collapse", textAlign: "left" }}>
+            <table style={{ width: "100%", minWidth: 740, borderCollapse: "collapse", textAlign: "left" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid #f0ede6", fontSize: 12, color: "#666", textTransform: "uppercase" }}>
                   <th style={{ padding: "10px 12px" }}>Startup / Founder</th>
                   <th style={{ padding: "10px 12px" }}>Sector & City</th>
                   <th style={{ padding: "10px 12px" }}>Ask (USD)</th>
+                  <th style={{ padding: "10px 12px" }}>Fee & Payment</th>
                   <th style={{ padding: "10px 12px" }}>Score (0-100)</th>
                   <th style={{ padding: "10px 12px" }}>Status</th>
                   <th style={{ padding: "10px 12px" }}>Review Actions</th>
@@ -5608,6 +5707,7 @@ function DashboardPlaceholder({
               <tbody>
                 {items.map((p: any) => {
                   const st = String(p.status || "submitted").toLowerCase();
+                  const paySt = String(p.paymentStatus || "pending").toLowerCase();
                   const effectiveScore = p.score ?? p.evaluationScore;
                   return (
                     <tr key={p.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
@@ -5622,6 +5722,23 @@ function DashboardPlaceholder({
                         <small style={{ color: "#666" }}>{p.city || p.targetCity || "Haiti"}</small>
                       </td>
                       <td style={{ padding: 12 }}><b>${Number(p.investmentRequestedUsd ?? p.fundingGoalUsd ?? 0).toLocaleString()}</b></td>
+                      <td style={{ padding: 12 }}>
+                        <b>${Number(p.submissionFeeUsd ?? 10)}</b>
+                        <br />
+                        <span
+                          style={{
+                            background: paySt === "paid" || paySt === "waived" ? "#e6f4ea" : paySt === "failed" ? "#fce8e6" : "#fef7e0",
+                            color: paySt === "paid" || paySt === "waived" ? "#137333" : paySt === "failed" ? "#c5221f" : "#b06000",
+                            padding: "2px 6px",
+                            borderRadius: 4,
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            textTransform: "uppercase",
+                          }}
+                        >
+                          {paySt}
+                        </span>
+                      </td>
                       <td style={{ padding: 12 }}>
                         <span style={{ fontWeight: 700, color: "var(--crimson)", fontSize: 14 }}>
                           {effectiveScore ? `${effectiveScore}/100` : "Unscored"}
@@ -5645,23 +5762,31 @@ function DashboardPlaceholder({
                       <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                         {!["accepted", "approved"].includes(st) && (
                           <button
-                            onClick={() => handleScoreProject(p, 92, "approved")}
+                            onClick={() => handleScoreProject(p, effectiveScore ?? 92, "approved")}
                             style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
                           >
-                            Accept (92)
+                            Approve
                           </button>
                         )}
                         {st !== "shortlisted" && (
                           <button
-                            onClick={() => handleScoreProject(p, 75, "shortlisted")}
+                            onClick={() => handleScoreProject(p, effectiveScore ?? 75, "shortlisted")}
                             style={{ background: "#1a73e8", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
                           >
-                            Shortlist (75)
+                            Shortlist
+                          </button>
+                        )}
+                        {st !== "rejected" && (
+                          <button
+                            onClick={() => handleScoreProject(p, undefined, "rejected")}
+                            style={{ background: "transparent", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer" }}
+                          >
+                            Reject
                           </button>
                         )}
                         <button
                           type="button"
-                          onClick={() => setEditingEntity({ type: "project", record: p })}
+                          onClick={() => setEditingEntity({ type: "project", mode: "edit", record: p })}
                           style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                         >
                           <Pencil size={12} /> Edit
@@ -5764,8 +5889,10 @@ function DashboardPlaceholder({
             {items.map((app: any, idx: number) => (
               <div key={app.id || idx} style={{ border: "1px solid #eee", borderRadius: 10, padding: 18, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
                 <div>
-                  <h4 style={{ margin: "0 0 4px", fontSize: 16 }}>{app.projectTitle || app.title || "Pitch Application"}</h4>
-                  <p style={{ margin: 0, color: "#666", fontSize: 13 }}>{app.sector || "Entrepreneurship"} · Submitted {app.createdAt ? new Date(app.createdAt).toLocaleDateString() : "Recently"}</p>
+                  <h4 style={{ margin: "0 0 4px", fontSize: 16 }}>{app.projectName || app.projectTitle || app.title || "Pitch Application"}</h4>
+                  <p style={{ margin: 0, color: "#666", fontSize: 13 }}>
+                    {app.industry || app.sector || "Entrepreneurship"} · Fee: ${Number(app.submissionFeeUsd ?? 10)} ({String(app.paymentStatus || "pending").toUpperCase()}) · Submitted {app.createdAt ? new Date(app.createdAt).toLocaleDateString() : "Recently"}
+                  </p>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                   <span

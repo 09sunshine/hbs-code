@@ -336,4 +336,85 @@ describe("Public Directories, Mandatory Photos, Manual Admin Add, Hide/Publish &
     expect(manUser.status).toBe(201);
     expect(manUser.body.data.roles).toEqual(expect.arrayContaining(["VISITOR", "INVESTOR"]));
   }, 90000);
+
+  it("supports configurable $10 Pitch Fee, authoritative PITCH_SUBMISSION checkout pricing & full Admin project editing", async () => {
+    const initialFeeRes = await request(app).get("/api/v1/projects/fee");
+    expect(initialFeeRes.status).toBe(200);
+    expect(typeof initialFeeRes.body.data.feeUsd).toBe("number");
+    const originalFee = initialFeeRes.body.data.feeUsd;
+
+    // Non-admin blocked from modifying pitch fee
+    const unauthFeeEdit = await request(app)
+      .put("/api/v1/admin/settings/pitch-fee")
+      .set("Authorization", `Bearer ${nonAdminToken}`)
+      .send({ feeUsd: 99 });
+    expect(unauthFeeEdit.status).toBe(403);
+
+    // Admin updates fee to $20 -> public GET /projects/fee updates immediately
+    const setFeeRes = await request(app)
+      .put("/api/v1/admin/settings/pitch-fee")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ feeUsd: 20 });
+    expect(setFeeRes.status).toBe(200);
+    expect(setFeeRes.body.data.feeUsd).toBe(20);
+
+    const updatedFeeRes = await request(app).get("/api/v1/projects/fee");
+    expect(updatedFeeRes.status).toBe(200);
+    expect(updatedFeeRes.body.data.feeUsd).toBe(20);
+
+    // Submit project -> gets submissionFeeUsd: 20, paymentStatus: "pending"
+    const projRes = await request(app)
+      .post("/api/v1/projects/submit")
+      .send({
+        projectName: `Pitch Paid Test ${ts}`,
+        founderName: "Jean Pitch",
+        founderEmail: `pitch_fee_${ts}@example.com`,
+        founderPhone: "+509 3700 8899",
+        industry: "Technology & Software",
+        city: "Port-au-Prince",
+        businessDescription: "Solar fintech platform",
+        investmentRequestedUsd: 35000,
+      });
+    expect(projRes.status).toBe(201);
+    const projectId = projRes.body.data.id;
+    expect(projRes.body.data.submissionFeeUsd).toBe(20);
+    expect(projRes.body.data.paymentStatus).toBe("pending");
+
+    // Authoritative server-side payment pricing ignores tampered client amount ($1)
+    const intentRes = await request(app)
+      .post("/api/v1/payments/create-intent")
+      .send({
+        orderType: "PITCH_SUBMISSION",
+        projectId,
+        provider: "PAYPAL",
+        paymentMethod: "paypal",
+        amount: 1,
+      });
+    expect(intentRes.status).toBe(201);
+    expect(intentRes.body.data.amountUsd).toBe(20);
+
+    // Admin edits & approves project application permanently
+    const editProjRes = await request(app)
+      .put(`/api/v1/admin/projects/${projectId}`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        projectName: `Pitch Edited ${ts}`,
+        submissionFeeUsd: 20,
+        paymentStatus: "paid",
+        status: "approved",
+        score: 95,
+      });
+    expect(editProjRes.status).toBe(200);
+    expect(editProjRes.body.data.projectName).toBe(`Pitch Edited ${ts}`);
+    expect(editProjRes.body.data.paymentStatus).toBe("paid");
+    expect(editProjRes.body.data.status).toBe("approved");
+
+    // Cleanup project, order, and restore pitch fee back to original ($10)
+    await request(app).delete(`/api/v1/admin/projects/${projectId}`).set("Authorization", `Bearer ${adminToken}`);
+    await pool.query(`DELETE FROM public.payment_orders WHERE target_id = $1`, [projectId]).catch(() => {});
+    await request(app)
+      .put("/api/v1/admin/settings/pitch-fee")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ feeUsd: originalFee || 10 });
+  }, 60000);
 });

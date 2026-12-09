@@ -22,6 +22,7 @@ applicationsRouter.post("/volunteers/apply", optionalAuthenticate, ApplicationsC
 applicationsRouter.get("/volunteers/me", authenticate, ApplicationsController.getMyVolunteerStatus);
 
 // Projects & Pitch Your Business
+applicationsRouter.get("/projects/fee", ApplicationsController.getPitchFee);
 applicationsRouter.post("/projects/submit", optionalAuthenticate, ApplicationsController.submitProject);
 applicationsRouter.get("/projects/me", authenticate, ApplicationsController.getMyProjects);
 

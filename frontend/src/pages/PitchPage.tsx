@@ -1,11 +1,22 @@
-import React, { useState } from "react";
-import { Lightbulb, CheckCircle2, ArrowRight, DollarSign, TrendingUp, ShieldCheck } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, ArrowRight, ShieldCheck, AlertCircle, DollarSign } from "lucide-react";
 import { ApiService } from "../services/api.service";
 import { getCurrentLanguage, translate } from "../i18n";
+import { usePublicDirectorySync } from "../components/ImageUploaderField";
 
 export function PitchPage() {
-  const [submitted, setSubmitted] = useState(false);
+  const [pitchFeeUsd, setPitchFeeUsd] = useState<number>(10);
+  const [submittedProject, setSubmittedProject] = useState<any | null>(null);
+  const [paymentCompleted, setPaymentCompleted] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  // Payment Checkout State
+  const [paymentMethod, setPaymentMethod] = useState("moncash");
+  const [paymentPhone, setPaymentPhone] = useState("");
+  const [paying, setPaying] = useState(false);
+  const [paymentError, setPaymentError] = useState<string>("");
+  const [pendingUssd, setPendingUssd] = useState<{ referenceId: string; instructions: string } | null>(null);
+  const [verifyingUssd, setVerifyingUssd] = useState(false);
 
   const [formData, setFormData] = useState({
     projectName: "",
@@ -32,12 +43,35 @@ export function PitchPage() {
     videoUrl: "",
   });
 
+  const loadPitchFee = useCallback(async (force = false) => {
+    try {
+      const res: any = await ApiService.getPitchFee(force);
+      if (res && typeof res.feeUsd === "number") {
+        setPitchFeeUsd(res.feeUsd);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    loadPitchFee(true);
+  }, [loadPitchFee]);
+
+  usePublicDirectorySync(() => loadPitchFee(true));
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setPaymentError("");
     try {
-      await ApiService.submitProject(formData);
-      setSubmitted(true);
+      const created: any = await ApiService.submitProject(formData);
+      setSubmittedProject(created);
+      const effectiveFee = Number(created?.submissionFeeUsd ?? pitchFeeUsd);
+      setPaymentPhone(formData.founderPhone || "");
+      if (effectiveFee <= 0 || created?.paymentStatus === "paid" || created?.paymentStatus === "waived") {
+        setPaymentCompleted(true);
+      } else {
+        setPaymentCompleted(false);
+      }
     } catch (err: any) {
       alert(translate(err.message || "Failed to submit project pitch.", getCurrentLanguage()));
     } finally {
@@ -45,9 +79,80 @@ export function PitchPage() {
     }
   };
 
+  const handlePayPitchFee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!submittedProject) return;
+    setPaying(true);
+    setPaymentError("");
+    try {
+      const provider = paymentMethod === "paypal" ? "PAYPAL" : "PAYM";
+      const res: any = await ApiService.createPaymentIntent({
+        orderType: "PITCH_SUBMISSION",
+        projectId: submittedProject.id,
+        provider,
+        paymentMethod,
+        phoneNumber: paymentPhone || undefined,
+        description: `HBS Project Pitch Fee — ${submittedProject.projectName || formData.projectName}`,
+        returnUrl: `${window.location.origin}/checkout/callback`,
+      });
+      if (res?.referenceId) {
+        sessionStorage.setItem("hbs_last_payment_ref", res.referenceId);
+      }
+      if (res?.redirectUrl) {
+        window.location.assign(res.redirectUrl);
+        return;
+      }
+      if (res?.isUssd) {
+        setPendingUssd({
+          referenceId: res.referenceId,
+          instructions:
+            res.ussdInstructions ||
+            "Dial *202# on your NatCash line to approve this payment, then click Verify Payment.",
+        });
+      }
+    } catch (err: any) {
+      setPaymentError(translate(err.message || "Failed to initialize payment session.", getCurrentLanguage()));
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const handleVerifyUssdPayment = async () => {
+    if (!pendingUssd?.referenceId) return;
+    setVerifyingUssd(true);
+    setPaymentError("");
+    try {
+      const verifyRes: any = await ApiService.verifyPayment(pendingUssd.referenceId, undefined, "PAYM");
+      if (verifyRes?.isPaid || verifyRes?.status === "PAID") {
+        setPendingUssd(null);
+        setPaymentCompleted(true);
+      } else {
+        setPaymentError(
+          translate(
+            "Payment is still pending confirmation on your phone. Please complete the prompt and verify again.",
+            getCurrentLanguage(),
+          ),
+        );
+      }
+    } catch (err: any) {
+      setPaymentError(translate(err.message || "Payment verification failed.", getCurrentLanguage()));
+    } finally {
+      setVerifyingUssd(false);
+    }
+  };
+
+  const resetAll = () => {
+    setSubmittedProject(null);
+    setPaymentCompleted(false);
+    setPendingUssd(null);
+    setPaymentError("");
+  };
+
+  const activeFee = Number(submittedProject?.submissionFeeUsd ?? pitchFeeUsd);
+
   return (
     <div className="subpage-shell">
-      <div style={{ textAlign: "center", marginBottom: 44 }}>
+      <div style={{ textAlign: "center", marginBottom: 40 }}>
         <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", color: "var(--crimson)", textTransform: "uppercase" }}>
           FOUNDER CAPITAL & INVESTMENT PORTAL
         </span>
@@ -57,18 +162,147 @@ export function PitchPage() {
         <p style={{ maxWidth: 740, margin: "0 auto", fontSize: 17, color: "#666", lineHeight: 1.6 }}>
           HBS connects ambitious Haitian startups and growing SMEs with accredited angel investors, venture capital funds, and diaspora syndicates. Selected founders pitch live on the main stage during the National Roadshow.
         </p>
+
+        {/* Live Admin-Configured Pitch Fee Banner */}
+        <div
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            marginTop: 20,
+            background: "#faf8f5",
+            border: "1px solid #e6dfd3",
+            padding: "8px 18px",
+            borderRadius: 24,
+            fontSize: 13.5,
+            color: "var(--midnight)",
+            fontWeight: 600,
+          }}
+        >
+          <DollarSign size={16} style={{ color: "var(--crimson)" }} />
+          {pitchFeeUsd > 0 ? (
+            <span>Pitch Submission Fee: ${pitchFeeUsd} USD</span>
+          ) : (
+            <span>Pitch Submission Fee: Free / Waived</span>
+          )}
+        </div>
       </div>
 
-      {submitted ? (
-        <div style={{ maxWidth: 560, margin: "40px auto", textAlign: "center", background: "#fff", padding: 40, borderRadius: 16, border: "1px solid #eae5db" }}>
+      {submittedProject && paymentCompleted ? (
+        <div style={{ maxWidth: 580, margin: "40px auto", textAlign: "center", background: "#fff", padding: 40, borderRadius: 16, border: "1px solid #eae5db" }}>
           <CheckCircle2 size={56} style={{ color: "var(--crimson)", margin: "0 auto 16px" }} />
           <h2 style={{ fontSize: 24, margin: "0 0 10px", color: "var(--midnight)" }}>Project Submitted for Investment Review</h2>
           <p style={{ color: "#666", lineHeight: 1.6, fontSize: 15, marginBottom: 24 }}>
-            Your proposal has entered the HBS Dealflow Evaluation pipeline. Our investment committee evaluates submissions based on market size, revenue viability, team execution, and civic impact. You will receive an evaluation score and pitch invitation status via email.
+            Your proposal for <b>{submittedProject.projectName}</b> has entered the HBS Dealflow Evaluation pipeline. Our investment committee evaluates submissions based on market size, revenue viability, team execution, and civic impact.
           </p>
-          <button className="button" onClick={() => setSubmitted(false)}>
+          <button className="button" onClick={resetAll}>
             Submit Another Project
           </button>
+        </div>
+      ) : submittedProject && !paymentCompleted ? (
+        <div style={{ maxWidth: 560, margin: "32px auto", background: "#fff", borderRadius: 16, padding: "32px 28px", border: "1px solid #eae5db", boxShadow: "0 10px 30px rgba(0,0,0,0.05)" }}>
+          <div style={{ borderBottom: "1px solid #f0ede6", paddingBottom: 14, marginBottom: 18 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: "var(--crimson)", textTransform: "uppercase" }}>
+              Step 2 of 2 · Pitch Application Payment
+            </span>
+            <h2 style={{ fontSize: 22, margin: "4px 0 0", color: "var(--midnight)" }}>
+              Complete Your Project Pitch Fee
+            </h2>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#faf8f5", padding: "14px 16px", borderRadius: 10, marginBottom: 18 }}>
+            <div>
+              <div style={{ fontSize: 13, color: "#666" }}>Project Application</div>
+              <b style={{ color: "var(--midnight)", fontSize: 15 }}>{submittedProject.projectName}</b>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <div style={{ fontSize: 12, color: "#666" }}>Submission Fee</div>
+              <b style={{ color: "var(--crimson)", fontSize: 20 }}>${activeFee} USD</b>
+            </div>
+          </div>
+
+          {paymentError && (
+            <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: 12, marginBottom: 14, display: "flex", gap: 8, color: "#991b1b", fontSize: 13 }}>
+              <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>{paymentError}</span>
+            </div>
+          )}
+
+          {pendingUssd ? (
+            <div style={{ display: "grid", gap: 14 }}>
+              <div style={{ background: "#fff8eb", border: "1px solid #f0d799", borderRadius: 10, padding: 16, fontSize: 14, color: "#5c4308", lineHeight: 1.5 }}>
+                {pendingUssd.instructions}
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <button type="button" className="button small outline" onClick={() => setPendingUssd(null)} style={{ flex: 1, justifyContent: "center" }}>
+                  Switch Method
+                </button>
+                <button type="button" className="button small" disabled={verifyingUssd} onClick={handleVerifyUssdPayment} style={{ flex: 2, justifyContent: "center" }}>
+                  {verifyingUssd ? "Checking…" : "Verify Payment Now"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handlePayPitchFee} style={{ display: "grid", gap: 14 }}>
+              <div>
+                <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                  Select Payment Provider
+                </label>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  {[
+                    ["moncash", "Pay'm — MonCash"],
+                    ["natcash", "Pay'm — NatCash"],
+                    ["natcash_ussd", "NatCash USSD"],
+                    ["paypal", "PayPal (USD)"],
+                  ].map(([id, label]) => (
+                    <div
+                      key={id}
+                      onClick={() => {
+                        setPaymentMethod(id);
+                        setPaymentError("");
+                      }}
+                      style={{
+                        border: paymentMethod === id ? "2px solid var(--crimson)" : "1px solid #ccc",
+                        background: paymentMethod === id ? "#faf8f5" : "#fff",
+                        borderRadius: 8,
+                        padding: 10,
+                        cursor: "pointer",
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        textAlign: "center",
+                      }}
+                    >
+                      {label}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {paymentMethod !== "paypal" && (
+                <div>
+                  <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+                    Mobile Money Number
+                  </label>
+                  <input
+                    required={paymentMethod === "natcash_ussd" || paymentMethod === "moncash_ussd"}
+                    placeholder="+509 XXXX XXXX"
+                    value={paymentPhone}
+                    onChange={(e) => setPaymentPhone(e.target.value)}
+                    style={{ width: "100%", padding: 11, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                  />
+                </div>
+              )}
+
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#777" }}>
+                <ShieldCheck size={16} style={{ color: "var(--crimson)" }} />
+                <span>Server-side verified pricing & anti-tamper enforcement</span>
+              </div>
+
+              <button type="submit" className="button" disabled={paying} style={{ width: "100%", justifyContent: "center" }}>
+                {paying ? "Authorizing Payment…" : `Pay $${activeFee} USD`} {!paying && <ArrowRight size={16} />}
+              </button>
+            </form>
+          )}
         </div>
       ) : (
         <div style={{ maxWidth: 800, margin: "0 auto", background: "#fff", borderRadius: 16, padding: "36px 32px", border: "1px solid #eae5db" }}>
@@ -276,7 +510,12 @@ export function PitchPage() {
               disabled={loading}
               style={{ width: "100%", justifyContent: "center", marginTop: 8 }}
             >
-              {loading ? "Submitting Proposal to Dealflow…" : "Submit Pitch Proposal"} {!loading && <ArrowRight size={16} />}
+              {loading
+                ? "Submitting Proposal to Dealflow…"
+                : pitchFeeUsd > 0
+                  ? `Continue to Payment ($${pitchFeeUsd} USD)`
+                  : "Submit Pitch Proposal"}{" "}
+              {!loading && <ArrowRight size={16} />}
             </button>
           </form>
         </div>

@@ -34,11 +34,12 @@ export const createPaymentIntentSchema = z
     phoneNumber: z.string().trim().max(24).optional(),
     description: z.string().trim().max(300).optional(),
     orderType: z
-      .enum(["TICKET", "BOOTH", "SPONSORSHIP", "VIP_EXPERIENCE", "AFTER_PARTY", "WORKSHOP", "B2B_MEETING", "GENERAL"])
+      .enum(["TICKET", "BOOTH", "SPONSORSHIP", "VIP_EXPERIENCE", "AFTER_PARTY", "WORKSHOP", "B2B_MEETING", "PITCH_SUBMISSION", "GENERAL"])
       .optional()
       .default("TICKET"),
     eventId: z.string().trim().max(120).optional(),
     eventSlug: z.string().trim().max(120).optional(),
+    projectId: z.string().trim().max(120).optional(),
     boothNumber: z.string().trim().max(30).optional(),
     experienceId: z.string().trim().max(120).optional(),
     slug: z.string().trim().max(120).optional(),

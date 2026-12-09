@@ -154,6 +154,9 @@ export const projectSubmissions = pgTable("project_submissions", {
   investmentRequestedUsd: integer("investment_requested_usd").notNull(),
   useOfFunds: text("use_of_funds").notNull(),
   financingPreference: text("financing_preference").default("equity").notNull(), // equity, debt, convertible, grant
+  submissionFeeUsd: integer("submission_fee_usd").default(10).notNull(),
+  paymentStatus: text("payment_status").default("pending").notNull(), // pending, paid, waived, failed
+  paymentOrderId: uuid("payment_order_id").references(() => paymentOrders.id),
   pitchDeckUrl: text("pitch_deck_url"),
   businessPlanUrl: text("business_plan_url"),
   financialProjectionsUrl: text("financial_projections_url"),
@@ -215,4 +218,12 @@ export const communitySubmissions = pgTable("community_submissions", {
   businessOpportunities: text("business_opportunities"),
   status: text("status").default("submitted").notNull(), // submitted, under_review, selected_for_summit, archived
   createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const platformSettings = pgTable("platform_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  description: text("description"),
+  updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

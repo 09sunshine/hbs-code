@@ -204,10 +204,17 @@ export function AdminEntityEditor({
           companyName: form.companyName,
           industry: form.industry || "Technology",
           city: form.city || "Port-au-Prince",
-          developmentStage: form.developmentStage,
-          financingPreference: form.financingPreference,
+          developmentStage: form.developmentStage || "mvp",
+          financingPreference: form.financingPreference || "equity",
           investmentRequestedUsd: Number(form.investmentRequestedUsd || 0),
+          useOfFunds: form.useOfFunds,
           businessDescription: form.businessDescription,
+          problem: form.problem,
+          proposedSolution: form.proposedSolution,
+          targetMarket: form.targetMarket,
+          revenueModel: form.revenueModel,
+          submissionFeeUsd: form.submissionFeeUsd !== undefined ? Number(form.submissionFeeUsd) : undefined,
+          paymentStatus: form.paymentStatus || "pending",
           score: form.score !== "" && form.score !== null && form.score !== undefined ? Number(form.score) : undefined,
           status: form.status || (isCreate ? "approved" : undefined),
           evaluatorNotes: form.evaluatorNotes,
@@ -739,8 +746,18 @@ export function AdminEntityEditor({
                     <input type="email" required style={INPUT_STYLE} value={form.founderEmail || ""} onChange={(e) => setForm({ ...form, founderEmail: e.target.value })} />
                   </div>
                   <div>
+                    <label style={LABEL_STYLE}>Founder Phone</label>
+                    <input style={INPUT_STYLE} value={form.founderPhone || ""} onChange={(e) => setForm({ ...form, founderPhone: e.target.value })} />
+                  </div>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <div>
                     <label style={LABEL_STYLE}>City</label>
                     <input style={INPUT_STYLE} value={form.city || ""} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+                  </div>
+                  <div>
+                    <label style={LABEL_STYLE}>Industry Category</label>
+                    <input style={INPUT_STYLE} value={form.industry || ""} onChange={(e) => setForm({ ...form, industry: e.target.value })} />
                   </div>
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
@@ -754,7 +771,7 @@ export function AdminEntityEditor({
                   </div>
                   <div>
                     <label style={LABEL_STYLE}>Status</label>
-                    <select style={INPUT_STYLE} value={String(form.status || "submitted").toLowerCase()} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                    <select style={INPUT_STYLE} value={String(form.status || (isCreate ? "approved" : "submitted")).toLowerCase()} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                       <option value="submitted">Submitted</option>
                       <option value="under_review">Under Review</option>
                       <option value="scored">Scored</option>
@@ -764,9 +781,59 @@ export function AdminEntityEditor({
                     </select>
                   </div>
                 </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <div>
+                    <label style={LABEL_STYLE}>Pitch Fee (USD $)</label>
+                    <input type="number" min={0} style={INPUT_STYLE} value={form.submissionFeeUsd ?? 10} onChange={(e) => setForm({ ...form, submissionFeeUsd: Number(e.target.value) })} />
+                  </div>
+                  <div>
+                    <label style={LABEL_STYLE}>Payment Status</label>
+                    <select style={INPUT_STYLE} value={String(form.paymentStatus || "pending").toLowerCase()} onChange={(e) => setForm({ ...form, paymentStatus: e.target.value })}>
+                      <option value="pending">Pending</option>
+                      <option value="paid">Paid</option>
+                      <option value="waived">Waived</option>
+                      <option value="failed">Failed</option>
+                    </select>
+                  </div>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <div>
+                    <label style={LABEL_STYLE}>Development Stage</label>
+                    <select style={INPUT_STYLE} value={form.developmentStage || "mvp"} onChange={(e) => setForm({ ...form, developmentStage: e.target.value })}>
+                      <option value="idea">Concept / Prototype</option>
+                      <option value="mvp">MVP</option>
+                      <option value="early_traction">Early Revenue & Customers</option>
+                      <option value="scaling">Growth & Scaling</option>
+                      <option value="profitable">Established & Profitable</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={LABEL_STYLE}>Financing Preference</label>
+                    <select style={INPUT_STYLE} value={form.financingPreference || "equity"} onChange={(e) => setForm({ ...form, financingPreference: e.target.value })}>
+                      <option value="equity">Equity Investment</option>
+                      <option value="debt">Debt / Revenue-Based Loan</option>
+                      <option value="convertible">Convertible Note / SAFE</option>
+                      <option value="grant">Grant / Impact Award</option>
+                    </select>
+                  </div>
+                </div>
                 <div>
-                  <label style={LABEL_STYLE}>Industry Category</label>
-                  <input style={INPUT_STYLE} value={form.industry || ""} onChange={(e) => setForm({ ...form, industry: e.target.value })} />
+                  <label style={LABEL_STYLE}>One-Sentence Pitch</label>
+                  <input style={INPUT_STYLE} value={form.businessDescription || ""} onChange={(e) => setForm({ ...form, businessDescription: e.target.value })} />
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <div>
+                    <label style={LABEL_STYLE}>The Problem</label>
+                    <textarea rows={2} style={INPUT_STYLE} value={form.problem || ""} onChange={(e) => setForm({ ...form, problem: e.target.value })} />
+                  </div>
+                  <div>
+                    <label style={LABEL_STYLE}>Proposed Solution</label>
+                    <textarea rows={2} style={INPUT_STYLE} value={form.proposedSolution || ""} onChange={(e) => setForm({ ...form, proposedSolution: e.target.value })} />
+                  </div>
+                </div>
+                <div>
+                  <label style={LABEL_STYLE}>Use of Funds Breakdown</label>
+                  <input style={INPUT_STYLE} value={form.useOfFunds || ""} onChange={(e) => setForm({ ...form, useOfFunds: e.target.value })} />
                 </div>
                 <div>
                   <label style={LABEL_STYLE}>Evaluator Notes</label>

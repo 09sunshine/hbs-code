@@ -205,6 +205,8 @@ export const ApiService = {
     paymentMethod?: string;
     phoneNumber?: string;
     orderType?: string;
+    projectId?: string;
+    description?: string;
     retryReferenceId?: string;
     returnUrl?: string;
   }) {
@@ -468,11 +470,17 @@ export const ApiService = {
   },
 
   // Pitch Your Business & Project Submissions
+  async getPitchFee(forceRefresh = false) {
+    return apiRequest("/projects/fee", { cacheTtlMs: 5_000, skipCache: forceRefresh });
+  },
+
   async submitProject(data: any) {
-    return apiRequest("/projects/submit", {
+    const res = await apiRequest("/projects/submit", {
       method: "POST",
       body: JSON.stringify(data),
     });
+    invalidateApiCache();
+    return res;
   },
 
   async getMyProjects() {
@@ -668,6 +676,19 @@ export const ApiService = {
   async deleteAdminProject(id: string) {
     const res = await apiRequest(`/admin/projects/${id}`, {
       method: "DELETE",
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async getAdminPitchFee() {
+    return apiRequest("/admin/settings/pitch-fee", { skipCache: true });
+  },
+
+  async updateAdminPitchFee(feeUsd: number) {
+    const res = await apiRequest("/admin/settings/pitch-fee", {
+      method: "PUT",
+      body: JSON.stringify({ feeUsd }),
     });
     invalidateApiCache();
     return res;

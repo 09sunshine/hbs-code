@@ -3445,4 +3445,45 @@ export const copy: Record<string, { fr: string; ht: string }> = {
   "Public Sponsors →": { fr: "Commanditaires publics →", ht: "Sponnsò piblik yo →" },
   Remove: { fr: "Supprimer", ht: "Retire" },
   "Uploading…": { fr: "Téléversement…", ht: "Telechajman…" },
+  "Pitch Submission Fee: Free / Waived": {
+    fr: "Frais de soumission : Gratuit / Exonéré",
+    ht: "Frè soumisyon : Gratis / Egzante",
+  },
+  "Project Application": { fr: "Candidature de projet", ht: "Aplikasyon pwojè" },
+  "Submission Fee": { fr: "Frais de soumission", ht: "Frè soumisyon" },
+  "Step 2 of 2 · Pitch Application Payment": {
+    fr: "Étape 2 sur 2 · Paiement des frais de soumission",
+    ht: "Etap 2 sou 2 · Peman frè soumisyon pwojè",
+  },
+  "Complete Your Project Pitch Fee": {
+    fr: "Réglez les frais de soumission de votre projet",
+    ht: "Peye frè soumisyon pwojè ou a",
+  },
+  "Project Pitch Submission Fee (USD)": {
+    fr: "Frais de soumission de projet (USD)",
+    ht: "Frè soumisyon pwojè (USD)",
+  },
+  "Set $10 USD by default or adjust anytime. Applies live on the public Pitch page and payment checkout.": {
+    fr: "Défini à 10 $ USD par défaut ou modifiable à tout moment. Appliqué en direct sur la page Pitch et lors du paiement.",
+    ht: "Mete sou $10 USD pa defo oswa chanje l nenpòt ki lè. Li aplike touswit sou paj Pitch la ak nan kesye a.",
+  },
+  "Save Fee": { fr: "Enregistrer le tarif", ht: "Sove frè a" },
+  "Fee & Payment": { fr: "Frais et paiement", ht: "Frè ak peman" },
+  "Pitch Fee (USD $)": { fr: "Frais de projet (USD $)", ht: "Frè pwojè (USD $)" },
+  "Founder Phone": { fr: "Téléphone du fondateur", ht: "Telefòn fondatè a" },
+  "The Problem": { fr: "Le problème", ht: "Pwoblèm nan" },
+  "Proposed Solution": { fr: "Solution proposée", ht: "Solisyon pwopoze" },
+  Waived: { fr: "Exonéré", ht: "Egzante" },
+  "Confirm Project Approval": {
+    fr: "Confirmer l'approbation du projet",
+    ht: "Konfime apwobasyon pwojè a",
+  },
+  "Confirm Project Pitch Fee Update": {
+    fr: "Confirmer la modification des frais de projet",
+    ht: "Konfime mizajou frè pwojè a",
+  },
+  "Confirm & Save Fee": {
+    fr: "Confirmer et enregistrer",
+    ht: "Konfime epi sove frè a",
+  },
 };

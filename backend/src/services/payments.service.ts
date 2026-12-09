@@ -7,6 +7,7 @@ import {
   tickets,
   boothReservations,
   experienceBookings,
+  projectSubmissions,
 } from "../database/schema/index.js";
 import { eq, or, sql } from "drizzle-orm";
 import { logger } from "../config/logger.js";
@@ -46,6 +47,7 @@ export interface LedgerOrderRecord {
     | "VIP_EXPERIENCE"
     | "AFTER_PARTY"
     | "WORKSHOP"
+    | "PITCH_SUBMISSION"
     | "GENERAL";
   targetId?: string;
   userId: string;
@@ -531,6 +533,8 @@ export class PaymentsService {
         ? "B2B_MEETINGS"
         : order.orderType === "WORKSHOP"
         ? "WORKSHOP_ACCESS"
+        : order.orderType === "PITCH_SUBMISSION"
+        ? "PITCH_SUBMISSION"
         : "SUMMIT_ACCESS";
 
     await EntitlementsService.grantEntitlement(order.userId, entType, order.referenceId, undefined, {
@@ -579,6 +583,33 @@ export class PaymentsService {
       const booking = memoryBookingsStore.get(order.metadata.experienceBookingId);
       if (booking) {
         booking.status = "CONFIRMED";
+      }
+    }
+
+    // Mark pitch submission paid in PostgreSQL + memory mirror
+    if (order.orderType === "PITCH_SUBMISSION") {
+      const projectId = order.targetId || order.metadata?.projectId;
+      if (projectId) {
+        const isConnected = await checkDatabaseConnection();
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(projectId));
+        if (isConnected && isUuid) {
+          await db
+            .update(projectSubmissions)
+            .set({
+              paymentStatus: "paid",
+              submissionFeeUsd: Math.round(order.amountUsd),
+              paymentOrderId: order.id || null,
+              updatedAt: new Date(),
+            })
+            .where(eq(projectSubmissions.id, String(projectId)))
+            .catch(() => {});
+        }
+        const { memoryProjectsStore } = await import("../modules/applications/applications.controller.js");
+        const memProj = memoryProjectsStore.get(String(projectId));
+        if (memProj) {
+          memProj.paymentStatus = "paid";
+          memProj.submissionFeeUsd = Math.round(order.amountUsd);
+        }
       }
     }
   }

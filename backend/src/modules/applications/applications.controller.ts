@@ -18,6 +18,7 @@ import { logger } from "../../config/logger.js";
 import { redisClient } from "../../config/redis.js";
 import { RolesService } from "../../services/roles.service.js";
 import { sanitizeMediaUrl, sanitizeExternalUrl } from "../../utils/url-sanitizer.js";
+import { SettingsService } from "../../services/settings.service.js";
 
 // In-memory fallback stores
 export const memorySpeakersStore = new Map<string, any>();
@@ -645,6 +646,16 @@ export class ApplicationsController {
   // ==========================================
   // PITCH YOUR BUSINESS / PROJECT SUBMISSIONS
   // ==========================================
+  static async getPitchFee(_req: Request, res: Response, next: NextFunction) {
+    try {
+      res.setHeader("Cache-Control", "no-store, max-age=0");
+      const feeUsd = await SettingsService.getPitchFeeUsd();
+      return sendSuccess(res, { feeUsd, currency: "USD" });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async submitProject(req: Request, res: Response, next: NextFunction) {
     try {
       const {
@@ -690,6 +701,9 @@ export class ApplicationsController {
         throw AppError.badRequest("All mandatory pitch and investment proposal fields are required.");
       }
 
+      const submissionFeeUsd = await SettingsService.getPitchFeeUsd();
+      const initialPaymentStatus = submissionFeeUsd <= 0 ? "waived" : "pending";
+
       const isConnected = await checkDatabaseConnection();
       let record: any;
 
@@ -717,6 +731,8 @@ export class ApplicationsController {
               investmentRequestedUsd: Math.max(1000, pInvestment),
               useOfFunds,
               financingPreference,
+              submissionFeeUsd,
+              paymentStatus: initialPaymentStatus,
               pitchDeckUrl,
               businessPlanUrl,
               financialProjectionsUrl,
@@ -752,6 +768,8 @@ export class ApplicationsController {
           investmentRequestedUsd: pInvestment,
           useOfFunds,
           financingPreference,
+          submissionFeeUsd,
+          paymentStatus: initialPaymentStatus,
           pitchDeckUrl,
           businessPlanUrl,
           financialProjectionsUrl,

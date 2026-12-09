@@ -32,6 +32,7 @@ import { AppError } from "../../errors/app-error.js";
 import { memoryUserStore } from "../auth/auth.controller.js";
 import { redisClient } from "../../config/redis.js";
 import { RolesService } from "../../services/roles.service.js";
+import { SettingsService } from "../../services/settings.service.js";
 import { isSingleAdminEmail } from "../../config/roles.js";
 import { sanitizeMediaUrl, sanitizeExternalUrl } from "../../utils/url-sanitizer.js";
 import { roleApplications, roleAuditLogs, roles, userRoles } from "../../database/schema/index.js";
@@ -2420,6 +2421,16 @@ export class AdminController {
       const nextStatus = b.status ? String(b.status).toLowerCase() : "approved";
       const linkedUserId = await RolesService.findUserIdByUserOrEmail(undefined, founderEmail);
 
+      const submissionFeeUsd =
+        b.submissionFeeUsd !== undefined && Number.isFinite(Number(b.submissionFeeUsd))
+          ? Math.max(0, Math.round(Number(b.submissionFeeUsd)))
+          : await SettingsService.getPitchFeeUsd();
+      const paymentStatus = b.paymentStatus
+        ? String(b.paymentStatus).toLowerCase()
+        : submissionFeeUsd <= 0
+          ? "waived"
+          : "paid";
+
       const [created] = await db
         .insert(projectSubmissions)
         .values({
@@ -2436,8 +2447,12 @@ export class AdminController {
           proposedSolution: String(b.proposedSolution || "Scalable enterprise solution").trim(),
           targetMarket: String(b.targetMarket || "Haiti & Caribbean Diaspora").trim(),
           revenueModel: String(b.revenueModel || "B2B & B2C Revenue").trim(),
+          developmentStage: String(b.developmentStage || "mvp").trim(),
+          financingPreference: String(b.financingPreference || "equity").trim(),
           investmentRequestedUsd: b.investmentRequestedUsd !== undefined ? Number(b.investmentRequestedUsd) || 0 : 25000,
           useOfFunds: String(b.useOfFunds || "Operations and growth").trim(),
+          submissionFeeUsd,
+          paymentStatus,
           score: b.score !== undefined && b.score !== "" ? Number(b.score) : null,
           evaluatorNotes: b.evaluatorNotes || null,
           status: nextStatus,
@@ -2478,7 +2493,8 @@ export class AdminController {
       const isConnected = await checkDatabaseConnection();
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
-      const finalScore = score !== undefined ? Number(score) : (evaluationScore !== undefined ? Number(evaluationScore) : 90);
+      const hasExplicitScore = score !== undefined || evaluationScore !== undefined;
+      const finalScore = score !== undefined ? Number(score) : (evaluationScore !== undefined ? Number(evaluationScore) : undefined);
       const finalNotes = evaluatorNotes || feedbackNotes;
 
       let targetRecord: any;
@@ -2487,7 +2503,7 @@ export class AdminController {
           const [updated] = await db
             .update(projectSubmissions)
             .set({
-              score: finalScore,
+              ...(hasExplicitScore && Number.isFinite(finalScore) ? { score: finalScore } : {}),
               status: status ? status.toLowerCase() : undefined,
               evaluatorNotes: finalNotes !== undefined ? finalNotes : undefined,
               updatedAt: new Date(),
@@ -2564,7 +2580,12 @@ export class AdminController {
 
       const b = req.body || {};
       const nextStatus = b.status !== undefined ? String(b.status).toLowerCase() : cur.status;
-      const nextScore = b.score !== undefined ? Number(b.score) : cur.score;
+      const nextScore = b.score !== undefined && b.score !== "" && b.score !== null ? Number(b.score) : cur.score;
+      const nextFee =
+        b.submissionFeeUsd !== undefined && Number.isFinite(Number(b.submissionFeeUsd))
+          ? Math.max(0, Math.round(Number(b.submissionFeeUsd)))
+          : cur.submissionFeeUsd;
+      const nextPaymentStatus = b.paymentStatus !== undefined ? String(b.paymentStatus).toLowerCase() : cur.paymentStatus;
       const [updated] = await db
         .update(projectSubmissions)
         .set({
@@ -2578,7 +2599,14 @@ export class AdminController {
           developmentStage: b.developmentStage !== undefined ? String(b.developmentStage).trim() || cur.developmentStage : cur.developmentStage,
           financingPreference: b.financingPreference !== undefined ? String(b.financingPreference).trim() || cur.financingPreference : cur.financingPreference,
           investmentRequestedUsd: b.investmentRequestedUsd !== undefined ? Math.max(0, Number(b.investmentRequestedUsd) || 0) : cur.investmentRequestedUsd,
+          useOfFunds: b.useOfFunds !== undefined ? String(b.useOfFunds).trim() || cur.useOfFunds : cur.useOfFunds,
           businessDescription: b.businessDescription !== undefined ? String(b.businessDescription).trim() : cur.businessDescription,
+          problem: b.problem !== undefined ? String(b.problem).trim() : cur.problem,
+          proposedSolution: b.proposedSolution !== undefined ? String(b.proposedSolution).trim() : cur.proposedSolution,
+          targetMarket: b.targetMarket !== undefined ? String(b.targetMarket).trim() : cur.targetMarket,
+          revenueModel: b.revenueModel !== undefined ? String(b.revenueModel).trim() : cur.revenueModel,
+          submissionFeeUsd: nextFee,
+          paymentStatus: nextPaymentStatus,
           score: nextScore !== null && !Number.isNaN(nextScore) ? nextScore : cur.score,
           status: nextStatus,
           evaluatorNotes: b.evaluatorNotes !== undefined ? b.evaluatorNotes : cur.evaluatorNotes,
@@ -3263,6 +3291,29 @@ export class AdminController {
       memoryUserStore.delete(target.email.toLowerCase());
 
       return sendSuccess(res, { deleted: true, userId, email: target.email }, "Participant account deleted permanently.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Read & Update platform-wide Pitch Submission Fee (USD)
+   */
+  static async getPitchFeeSetting(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const feeUsd = await SettingsService.getPitchFeeUsd();
+      return sendSuccess(res, { feeUsd, currency: "USD" });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updatePitchFeeSetting(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { feeUsd } = req.body || {};
+      const updatedUsd = await SettingsService.setPitchFeeUsd(feeUsd, req.user?.id);
+      await AdminController.bumpPlatformCaches(req.user?.id);
+      return sendSuccess(res, { feeUsd: updatedUsd, currency: "USD" }, `Project pitch fee updated to $${updatedUsd} USD.`);
     } catch (err) {
       next(err);
     }

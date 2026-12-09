@@ -63,6 +63,9 @@ adminRouter.put("/projects/:id/score", AdminController.updateProjectScore);
 adminRouter.put("/projects/:id", AdminController.updateProject);
 adminRouter.delete("/projects/:id", AdminController.deleteProject);
 
+adminRouter.get("/settings/pitch-fee", AdminController.getPitchFeeSetting);
+adminRouter.put("/settings/pitch-fee", AdminController.updatePitchFeeSetting);
+
 adminRouter.get("/audit-logs", AdminController.listAuditLogs);
 
 // Multi-Role Applications & User Governance

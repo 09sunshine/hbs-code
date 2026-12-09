@@ -150,14 +150,19 @@ export function ConfirmActionModal({
             disabled={busy}
             onClick={onConfirm}
             style={{
-              minWidth: 128,
-              padding: "9px 18px",
+              minWidth: 132,
+              padding: "10px 18px",
               borderRadius: 10,
               border: "none",
-              background: danger ? "#c5221f" : "var(--crimson)",
-              color: "#fff",
+              background: danger ? "#c5221f" : "#a32030",
+              backgroundColor: danger ? "#c5221f" : "#a32030",
+              color: "#ffffff",
               fontWeight: 700,
               fontSize: 13,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
               cursor: busy ? "wait" : "pointer",
               opacity: busy ? 0.7 : 1,
             }}
