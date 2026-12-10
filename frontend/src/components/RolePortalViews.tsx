@@ -141,33 +141,26 @@ export function ConfirmActionModal({
             className="button small outline"
             disabled={busy}
             onClick={onCancel}
-            style={{ minWidth: 96, justifyContent: "center" }}
+            style={{ flex: 1, justifyContent: "center" }}
           >
             {cancelLabel}
           </button>
           <button
             type="button"
+            className="button small"
             disabled={busy}
             onClick={onConfirm}
             style={{
-              minWidth: 132,
-              padding: "10px 18px",
-              borderRadius: 10,
-              border: "none",
-              background: danger ? "#c5221f" : "#a32030",
-              backgroundColor: danger ? "#c5221f" : "#a32030",
-              color: "#ffffff",
-              fontWeight: 700,
-              fontSize: 13,
-              display: "inline-flex",
-              alignItems: "center",
+              flex: 1,
               justifyContent: "center",
-              flexShrink: 0,
+              backgroundColor: danger ? "#c5221f" : "#a32030",
+              borderColor: danger ? "#c5221f" : "#a32030",
+              color: "#ffffff",
               cursor: busy ? "wait" : "pointer",
               opacity: busy ? 0.7 : 1,
             }}
           >
-            {busy ? "Processing…" : confirmLabel}
+            {busy ? "Processing…" : confirmLabel || "Confirm"}
           </button>
         </div>
       </div>

@@ -4988,15 +4988,27 @@ function DashboardPlaceholder({
     }
 
     const handleUpdatePartner = (p: any, updates: any, msg: string) => {
-      const nextSt = updates.status ? String(updates.status).toLowerCase() : String(p.status || "submitted").toLowerCase();
+      const prevSt = String(p.status || "submitted").toLowerCase();
+      const nextSt = updates.status ? String(updates.status).toLowerCase() : prevSt;
+      const isVisibilityOnly = updates.isPublished !== undefined && nextSt === prevSt;
       setConfirmAction({
-        title: nextSt === "rejected" ? "Reject Partner Proposal?" : updates.isPublished === false ? "Hide Partner from Website?" : "Confirm Partner Update",
-        message: updates.isPublished !== undefined && !updates.status
+        title: nextSt === "rejected"
+          ? "Reject Partner Proposal?"
+          : isVisibilityOnly
+            ? (updates.isPublished ? "Publish Partner on Website?" : "Hide Partner from Website?")
+            : "Confirm Partner Update",
+        message: isVisibilityOnly
           ? `${updates.isPublished ? "Publish" : "Hide"} "${p.organizationName}" on the public Partners page?`
           : `Update "${p.organizationName}" partnership status to ${nextSt.toUpperCase()}?`,
         detail: "Updates Supabase permanently and synchronizes the PARTNER role & public Partners page immediately.",
         danger: nextSt === "rejected",
-        confirmLabel: "Confirm Update",
+        confirmLabel: nextSt === "rejected"
+          ? "Confirm Reject"
+          : isVisibilityOnly
+            ? (updates.isPublished ? "Publish Partner" : "Hide Partner")
+            : nextSt === "approved"
+              ? "Confirm Approve"
+              : "Confirm Update",
         run: async () => {
           try {
             const updated: any = await ApiService.updateAdminPartner(p.id, updates);
