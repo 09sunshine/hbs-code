@@ -723,15 +723,22 @@ a {
   position: relative;
   overflow: hidden;
   margin-bottom: 20px;
+  background: #ffffff;
+  border: 1px solid #f0ebe1;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
 }
 .exhibitor-card img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  transition: 0.5s;
+  object-fit: contain;
+  transition: transform 0.35s ease;
 }
 .exhibitor-card:hover img {
-  transform: scale(1.04);
+  transform: scale(1.03);
 }
 .exhibitor-card .image span {
   position: absolute;
