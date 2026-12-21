@@ -73,6 +73,10 @@ export class EventsController {
             title: events.title,
             city: cities.name,
             date: events.dateDisplay,
+            dateDisplay: events.dateDisplay,
+            startDate: events.startDate,
+            endDate: events.endDate,
+            hoursDisplay: events.hoursDisplay,
             venue: venues.name,
             venueAddress: venues.address,
             price: events.priceDisplay,
@@ -171,9 +175,15 @@ export class EventsController {
             city: cities.name,
             department: cities.department,
             date: events.dateDisplay,
+            dateDisplay: events.dateDisplay,
+            startDate: events.startDate,
+            endDate: events.endDate,
             hoursDisplay: events.hoursDisplay,
+            venueId: venues.id,
             venue: venues.name,
             venueAddress: venues.address,
+            venueCapacity: venues.capacity,
+            venueContactPhone: venues.contactPhone,
             price: events.priceDisplay,
             exhibitors: events.exhibitorsDisplay,
             image: events.coverImageUrl,
@@ -193,15 +203,22 @@ export class EventsController {
           throw AppError.notFound(`Summit event '${slug}' not found.`);
         }
 
-        const schedules = [
-          { time: "09:00", title: "Doors open & registration", location: "Grand Hall", dayNumber: 1 },
-          { time: "10:30", title: "Keynote & Opening Plenary", location: "Main Stage", dayNumber: 1 },
-          { time: "12:00", title: "Exhibition Floor & Networking", location: "Pavilion", dayNumber: 1 },
-        ];
+        const dbSchedules = await db
+          .select({
+            id: eventSchedules.id,
+            time: eventSchedules.timeSlot,
+            title: eventSchedules.title,
+            location: eventSchedules.location,
+            dayNumber: eventSchedules.dayNumber,
+            orderIndex: eventSchedules.orderIndex,
+          })
+          .from(eventSchedules)
+          .where(eq(eventSchedules.eventId, rows[0].id))
+          .orderBy(eventSchedules.dayNumber, eventSchedules.orderIndex, eventSchedules.timeSlot);
 
         const payload = {
           ...rows[0],
-          schedules,
+          schedules: dbSchedules,
         };
         await redisClient.set(slugCacheKey, JSON.stringify(payload), "EX", 30);
         return sendSuccess(res, payload);
@@ -249,30 +266,22 @@ export class EventsController {
         if (eventRow.length > 0) {
           const scheds = await db
             .select({
+              id: eventSchedules.id,
               time: eventSchedules.timeSlot,
               title: eventSchedules.title,
               location: eventSchedules.location,
               dayNumber: eventSchedules.dayNumber,
+              orderIndex: eventSchedules.orderIndex,
             })
             .from(eventSchedules)
             .where(eq(eventSchedules.eventId, eventRow[0].id))
-            .orderBy(eventSchedules.orderIndex);
+            .orderBy(eventSchedules.dayNumber, eventSchedules.orderIndex, eventSchedules.timeSlot);
 
-          if (scheds.length > 0) {
-            return sendSuccess(res, scheds);
-          }
+          return sendSuccess(res, scheds);
         }
       }
 
-      const defaultSchedule = [
-        { time: "09:00", title: "Doors open & registration", location: "Registration Pavilion", dayNumber: 1 },
-        { time: "10:30", title: "Keynote: Building Sustainable Enterprises in the Caribbean", location: "Main Stage", dayNumber: 1 },
-        { time: "12:00", title: "Networking & Exhibition Floor", location: "Exhibition Hall", dayNumber: 1 },
-        { time: "14:30", title: "Panel: Diaspora Capital & Local Manufacturing", location: "Main Stage", dayNumber: 1 },
-        { time: "16:30", title: "B2B Matching & Closing", location: "Networking Lounge", dayNumber: 1 },
-      ];
-
-      return sendSuccess(res, defaultSchedule);
+      return sendSuccess(res, []);
     } catch (err) {
       next(err);
     }

@@ -6,6 +6,7 @@ import {
   events,
   cities,
   venues,
+  eventSchedules,
   organizations,
   exhibitorProfiles,
   businessCategories,
@@ -33,6 +34,45 @@ import { memoryUserStore } from "../auth/auth.controller.js";
 import { redisClient } from "../../config/redis.js";
 import { RolesService } from "../../services/roles.service.js";
 import { SettingsService } from "../../services/settings.service.js";
+import { z } from "zod";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function sanitizeText(val: unknown, maxLen = 300): string {
+  return String(val ?? "")
+    .replace(/[<>]/g, "")
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function parseCalendarDateNoonUtc(raw: unknown, fallbackDaysAhead = 30): Date {
+  if (typeof raw === "string" || raw instanceof Date) {
+    const str = raw instanceof Date ? raw.toISOString() : String(raw).trim();
+    const m = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) {
+      return new Date(`${m[1]}-${m[2]}-${m[3]}T12:00:00.000Z`);
+    }
+    const parsed = new Date(str);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  return new Date(Date.now() + fallbackDaysAhead * 24 * 60 * 60 * 1000);
+}
+
+const venueUpdateSchema = z.object({
+  name: z.string().trim().min(2, "Venue name is required").max(160),
+  address: z.string().trim().min(2, "Venue address is required").max(260),
+  capacity: z.coerce.number().int().min(10).max(500000).optional(),
+  contactPhone: z.string().trim().max(40).optional().nullable(),
+});
+
+const scheduleEntrySchema = z.object({
+  timeSlot: z.string().trim().min(1, "Time slot is required").max(40),
+  title: z.string().trim().min(2, "Session title is required").max(200),
+  location: z.string().trim().min(1).max(120).default("Grand Hall"),
+  dayNumber: z.coerce.number().int().min(1).max(30).default(1),
+  orderIndex: z.coerce.number().int().min(0).max(1000).optional(),
+});
 import { isSingleAdminEmail } from "../../config/roles.js";
 import { sanitizeMediaUrl, sanitizeExternalUrl } from "../../utils/url-sanitizer.js";
 import { roleApplications, roleAuditLogs, roles, userRoles } from "../../database/schema/index.js";
@@ -276,8 +316,8 @@ export class AdminController {
       const priceDisplay = data.price || "$25";
       const hoursDisplay = data.hoursDisplay || "09:00 AM — 06:00 PM (EDT / Haiti Time)";
       const coverImageUrl = data.coverImageUrl || data.thumbnail || data.image || "/images/event.webp";
-      const startDate = data.startDate ? new Date(data.startDate) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-      const endDate = data.endDate ? new Date(data.endDate) : new Date(Date.now() + 32 * 24 * 60 * 60 * 1000);
+      const startDate = data.startDate ? parseCalendarDateNoonUtc(data.startDate, 30) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      const endDate = data.endDate ? parseCalendarDateNoonUtc(data.endDate, 32) : new Date(Date.now() + 32 * 24 * 60 * 60 * 1000);
 
       const isConnected = await checkDatabaseConnection();
 
@@ -492,8 +532,8 @@ export class AdminController {
       if (typeof data.title === "string" && data.title.trim()) updateFields.title = data.title.trim();
       if (typeof data.dateDisplay === "string" && data.dateDisplay.trim()) updateFields.dateDisplay = data.dateDisplay.trim();
       else if (typeof data.date === "string" && data.date.trim()) updateFields.dateDisplay = data.date.trim();
-      if (data.startDate) updateFields.startDate = new Date(data.startDate);
-      if (data.endDate) updateFields.endDate = new Date(data.endDate);
+      if (data.startDate) updateFields.startDate = parseCalendarDateNoonUtc(data.startDate, 30);
+      if (data.endDate) updateFields.endDate = parseCalendarDateNoonUtc(data.endDate, 32);
       if (typeof data.hoursDisplay === "string" && data.hoursDisplay.trim()) updateFields.hoursDisplay = data.hoursDisplay.trim();
       if (typeof data.price === "string" && data.price.trim()) updateFields.priceDisplay = data.price.trim();
       else if (typeof data.priceDisplay === "string" && data.priceDisplay.trim()) updateFields.priceDisplay = data.priceDisplay.trim();
@@ -580,6 +620,312 @@ export class AdminController {
       logger.info({ eventId: id, title: deletedRows[0].title }, "Admin deleted summit event from database.");
 
       return sendSuccess(res, { deleted: true, id, title: deletedRows[0].title }, "Summit event deleted.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Get full Event Program (schedules) & Venue details for a specific Summit (Admin)
+   */
+  static async getEventProgram(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!UUID_RE.test(id)) throw AppError.badRequest("Valid event UUID is required.");
+
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const eventRows = await db
+        .select({
+          id: events.id,
+          slug: events.slug,
+          title: events.title,
+          cityId: events.cityId,
+          city: cities.name,
+          venueId: venues.id,
+          venueName: venues.name,
+          venueAddress: venues.address,
+          venueCapacity: venues.capacity,
+          venueContactPhone: venues.contactPhone,
+        })
+        .from(events)
+        .leftJoin(cities, eq(events.cityId, cities.id))
+        .leftJoin(venues, eq(events.venueId, venues.id))
+        .where(eq(events.id, id))
+        .limit(1);
+
+      if (eventRows.length === 0) throw AppError.notFound("Summit event not found.");
+
+      const schedules = await db
+        .select({
+          id: eventSchedules.id,
+          eventId: eventSchedules.eventId,
+          timeSlot: eventSchedules.timeSlot,
+          title: eventSchedules.title,
+          location: eventSchedules.location,
+          dayNumber: eventSchedules.dayNumber,
+          orderIndex: eventSchedules.orderIndex,
+        })
+        .from(eventSchedules)
+        .where(eq(eventSchedules.eventId, id))
+        .orderBy(eventSchedules.dayNumber, eventSchedules.orderIndex, eventSchedules.timeSlot);
+
+      return sendSuccess(res, {
+        event: eventRows[0],
+        venue: {
+          id: eventRows[0].venueId,
+          name: eventRows[0].venueName || "Convention Center",
+          address: eventRows[0].venueAddress || `${eventRows[0].city || "Port-au-Prince"}, Haiti`,
+          capacity: eventRows[0].venueCapacity ?? 2500,
+          contactPhone: eventRows[0].venueContactPhone || "",
+        },
+        schedules,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Update Venue & Location for a specific Summit (Admin)
+   */
+  static async updateEventVenue(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!UUID_RE.test(id)) throw AppError.badRequest("Valid event UUID is required.");
+
+      const parsed = venueUpdateSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        throw AppError.badRequest(parsed.error.issues[0]?.message || "Invalid venue fields.");
+      }
+
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const evRows = await db
+        .select({ id: events.id, cityId: events.cityId, venueId: events.venueId, title: events.title })
+        .from(events)
+        .where(eq(events.id, id))
+        .limit(1);
+
+      if (evRows.length === 0) throw AppError.notFound("Summit event not found.");
+      const ev = evRows[0];
+
+      const cleanName = sanitizeText(parsed.data.name, 160);
+      const cleanAddress = sanitizeText(parsed.data.address, 260);
+      const cleanPhone = parsed.data.contactPhone ? sanitizeText(parsed.data.contactPhone, 40) : null;
+      const cleanCapacity = parsed.data.capacity ?? 2500;
+
+      const [updatedVenue] = await db
+        .update(venues)
+        .set({
+          name: cleanName,
+          address: cleanAddress,
+          capacity: cleanCapacity,
+          contactPhone: cleanPhone,
+        })
+        .where(eq(venues.id, ev.venueId))
+        .returning();
+
+      await db.update(events).set({ updatedAt: new Date() }).where(eq(events.id, id));
+
+      await db
+        .insert(auditLogs)
+        .values({
+          userId: (req as any).user?.id || null,
+          action: "EVENT_VENUE_UPDATED",
+          entity: "venues",
+          entityId: ev.venueId,
+          details: JSON.stringify({ eventId: id, title: ev.title, venueName: cleanName, address: cleanAddress }),
+        })
+        .catch(() => {});
+
+      await Promise.all([
+        redisClient.incr("cache:v:admin"),
+        redisClient.incr("cache:v:events"),
+      ]).catch(() => {});
+
+      return sendSuccess(res, updatedVenue, "Summit venue & location updated in database.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Add a Program Schedule entry to a specific Summit (Admin)
+   */
+  static async createEventSchedule(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!UUID_RE.test(id)) throw AppError.badRequest("Valid event UUID is required.");
+
+      const parsed = scheduleEntrySchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        throw AppError.badRequest(parsed.error.issues[0]?.message || "Invalid schedule entry.");
+      }
+
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const evRows = await db.select({ id: events.id, title: events.title }).from(events).where(eq(events.id, id)).limit(1);
+      if (evRows.length === 0) throw AppError.notFound("Summit event not found.");
+
+      const existingCountRows = await db
+        .select({ count: sql<number>`count(*)` })
+        .from(eventSchedules)
+        .where(eq(eventSchedules.eventId, id));
+      const nextOrder = parsed.data.orderIndex ?? Number(existingCountRows[0]?.count || 0);
+
+      const [created] = await db
+        .insert(eventSchedules)
+        .values({
+          eventId: id,
+          timeSlot: sanitizeText(parsed.data.timeSlot, 40),
+          title: sanitizeText(parsed.data.title, 200),
+          location: sanitizeText(parsed.data.location || "Grand Hall", 120),
+          dayNumber: parsed.data.dayNumber,
+          orderIndex: nextOrder,
+        })
+        .returning();
+
+      await db
+        .update(events)
+        .set({ liveSessionsCount: Number(existingCountRows[0]?.count || 0) + 1, updatedAt: new Date() })
+        .where(eq(events.id, id));
+
+      await db
+        .insert(auditLogs)
+        .values({
+          userId: (req as any).user?.id || null,
+          action: "EVENT_SCHEDULE_CREATED",
+          entity: "event_schedules",
+          entityId: created.id,
+          details: JSON.stringify({ eventId: id, title: created.title, timeSlot: created.timeSlot }),
+        })
+        .catch(() => {});
+
+      await Promise.all([
+        redisClient.incr("cache:v:admin"),
+        redisClient.incr("cache:v:events"),
+      ]).catch(() => {});
+
+      return sendSuccess(res, created, "Program session added to summit.", 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Edit a Program Schedule entry for a specific Summit (Admin)
+   */
+  static async updateEventSchedule(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      const scheduleId = String(req.params.scheduleId || "").trim();
+      if (!UUID_RE.test(id) || !UUID_RE.test(scheduleId)) {
+        throw AppError.badRequest("Valid event UUID and schedule UUID are required.");
+      }
+
+      const parsed = scheduleEntrySchema.partial().safeParse(req.body || {});
+      if (!parsed.success) {
+        throw AppError.badRequest(parsed.error.issues[0]?.message || "Invalid schedule entry.");
+      }
+
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const updateFields: Record<string, any> = {};
+      if (parsed.data.timeSlot !== undefined) updateFields.timeSlot = sanitizeText(parsed.data.timeSlot, 40);
+      if (parsed.data.title !== undefined) updateFields.title = sanitizeText(parsed.data.title, 200);
+      if (parsed.data.location !== undefined) updateFields.location = sanitizeText(parsed.data.location, 120);
+      if (parsed.data.dayNumber !== undefined) updateFields.dayNumber = parsed.data.dayNumber;
+      if (parsed.data.orderIndex !== undefined) updateFields.orderIndex = parsed.data.orderIndex;
+
+      if (Object.keys(updateFields).length === 0) {
+        throw AppError.badRequest("No schedule fields provided to update.");
+      }
+
+      const [updated] = await db
+        .update(eventSchedules)
+        .set(updateFields)
+        .where(and(eq(eventSchedules.id, scheduleId), eq(eventSchedules.eventId, id)))
+        .returning();
+
+      if (!updated) throw AppError.notFound("Program session not found for this summit.");
+
+      await db.update(events).set({ updatedAt: new Date() }).where(eq(events.id, id));
+
+      await db
+        .insert(auditLogs)
+        .values({
+          userId: (req as any).user?.id || null,
+          action: "EVENT_SCHEDULE_UPDATED",
+          entity: "event_schedules",
+          entityId: scheduleId,
+          details: JSON.stringify({ eventId: id, ...updateFields }),
+        })
+        .catch(() => {});
+
+      await Promise.all([
+        redisClient.incr("cache:v:admin"),
+        redisClient.incr("cache:v:events"),
+      ]).catch(() => {});
+
+      return sendSuccess(res, updated, "Program session updated.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Delete a Program Schedule entry from a specific Summit (Admin)
+   */
+  static async deleteEventSchedule(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      const scheduleId = String(req.params.scheduleId || "").trim();
+      if (!UUID_RE.test(id) || !UUID_RE.test(scheduleId)) {
+        throw AppError.badRequest("Valid event UUID and schedule UUID are required.");
+      }
+
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const [deleted] = await db
+        .delete(eventSchedules)
+        .where(and(eq(eventSchedules.id, scheduleId), eq(eventSchedules.eventId, id)))
+        .returning();
+
+      if (!deleted) throw AppError.notFound("Program session not found for this summit.");
+
+      const remaining = await db
+        .select({ count: sql<number>`count(*)` })
+        .from(eventSchedules)
+        .where(eq(eventSchedules.eventId, id));
+
+      await db
+        .update(events)
+        .set({ liveSessionsCount: Number(remaining[0]?.count || 0), updatedAt: new Date() })
+        .where(eq(events.id, id));
+
+      await db
+        .insert(auditLogs)
+        .values({
+          userId: (req as any).user?.id || null,
+          action: "EVENT_SCHEDULE_DELETED",
+          entity: "event_schedules",
+          entityId: scheduleId,
+          details: JSON.stringify({ eventId: id, title: deleted.title }),
+        })
+        .catch(() => {});
+
+      await Promise.all([
+        redisClient.incr("cache:v:admin"),
+        redisClient.incr("cache:v:events"),
+      ]).catch(() => {});
+
+      return sendSuccess(res, { id: deleted.id }, "Program session deleted.");
     } catch (err) {
       next(err);
     }

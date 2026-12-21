@@ -17,6 +17,11 @@ adminRouter.get("/events", AdminController.listEvents);
 adminRouter.post("/events", AdminController.createEvent);
 adminRouter.put("/events/:id", AdminController.updateEvent);
 adminRouter.delete("/events/:id", AdminController.deleteEvent);
+adminRouter.get("/events/:id/program", AdminController.getEventProgram);
+adminRouter.put("/events/:id/venue", AdminController.updateEventVenue);
+adminRouter.post("/events/:id/schedules", AdminController.createEventSchedule);
+adminRouter.put("/events/:id/schedules/:scheduleId", AdminController.updateEventSchedule);
+adminRouter.delete("/events/:id/schedules/:scheduleId", AdminController.deleteEventSchedule);
 
 adminRouter.get("/exhibitors", AdminController.listExhibitors);
 adminRouter.post("/exhibitors", AdminController.createExhibitor);

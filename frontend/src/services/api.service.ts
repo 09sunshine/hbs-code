@@ -339,6 +339,47 @@ export const ApiService = {
     });
   },
 
+  async getAdminEventProgram(eventId: string) {
+    return apiRequest(`/admin/events/${eventId}/program`);
+  },
+
+  async updateAdminEventVenue(
+    eventId: string,
+    data: { name: string; address: string; capacity?: number; contactPhone?: string },
+  ) {
+    return apiRequest(`/admin/events/${eventId}/venue`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async createAdminEventSchedule(
+    eventId: string,
+    data: { timeSlot: string; title: string; location: string; dayNumber: number; orderIndex?: number },
+  ) {
+    return apiRequest(`/admin/events/${eventId}/schedules`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async updateAdminEventSchedule(
+    eventId: string,
+    scheduleId: string,
+    data: { timeSlot?: string; title?: string; location?: string; dayNumber?: number; orderIndex?: number },
+  ) {
+    return apiRequest(`/admin/events/${eventId}/schedules/${scheduleId}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async deleteAdminEventSchedule(eventId: string, scheduleId: string) {
+    return apiRequest(`/admin/events/${eventId}/schedules/${scheduleId}`, {
+      method: "DELETE",
+    });
+  },
+
   async getAdminExhibitors() {
     return apiRequest("/admin/exhibitors");
   },

@@ -55,12 +55,13 @@ const HT_MONTHS_SHORT = [
   "des.",
 ];
 
-export function formatLocalizedShortMonth(date: Date, language: Language): string {
+export function formatLocalizedShortMonth(date: Date, language: Language, utc = false): string {
+  const monthIdx = utc ? date.getUTCMonth() : date.getMonth();
   if (language === "ht") {
-    return HT_MONTHS_SHORT[date.getMonth()] || date.toLocaleDateString("fr-FR", { month: "short" });
+    return HT_MONTHS_SHORT[monthIdx] || date.toLocaleDateString("fr-FR", { month: "short", ...(utc ? { timeZone: "UTC" } : {}) });
   }
   const locale = language === "fr" ? "fr-FR" : "en-US";
-  return date.toLocaleDateString(locale, { month: "short" });
+  return date.toLocaleDateString(locale, { month: "short", ...(utc ? { timeZone: "UTC" } : {}) });
 }
 
 export function formatLocalizedDateTime(date: Date, language: Language): string {

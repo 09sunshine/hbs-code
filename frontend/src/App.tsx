@@ -73,7 +73,7 @@ import {
   getRoleDashboardPath,
   formatRoleLabel,
 } from "./components/RolePortalViews";
-import { AdminEntityEditor, type AdminEntityType } from "./components/AdminCrudModals";
+import { AdminEntityEditor, EventProgramVenueModal, type AdminEntityType } from "./components/AdminCrudModals";
 import { usePublicDirectorySync } from "./components/ImageUploaderField";
 import {
   hasPaymReturnQuery,
@@ -1165,23 +1165,34 @@ function Home() {
   );
 }
 
+function parseCalendarDateUtc(raw: any): Date | null {
+  if (!raw) return null;
+  if (typeof raw === "string") {
+    const m = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) {
+      return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0));
+    }
+  }
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12, 0, 0));
+}
+
 function formatEventDates(event: any, lang?: Language): string {
   const activeLang = lang ?? getCurrentLanguage();
-  if (event.startDate && event.endDate) {
+  const s = parseCalendarDateUtc(event.startDate);
+  const e = parseCalendarDateUtc(event.endDate);
+  if (s && e) {
     try {
-      const s = new Date(event.startDate);
-      const e = new Date(event.endDate);
-      if (!isNaN(s.getTime()) && !isNaN(e.getTime())) {
-        const sMonth = formatLocalizedShortMonth(s, activeLang);
-        const eMonth = formatLocalizedShortMonth(e, activeLang);
-        const sDay = s.getDate();
-        const eDay = e.getDate();
-        const year = e.getFullYear();
-        if (sMonth === eMonth) {
-          return `${sDay}–${eDay} ${sMonth} ${year}`;
-        }
-        return `${sDay} ${sMonth} – ${eDay} ${eMonth} ${year}`;
+      const sMonth = formatLocalizedShortMonth(s, activeLang, true);
+      const eMonth = formatLocalizedShortMonth(e, activeLang, true);
+      const sDay = s.getUTCDate();
+      const eDay = e.getUTCDate();
+      const year = e.getUTCFullYear();
+      if (sMonth === eMonth) {
+        return `${sDay}–${eDay} ${sMonth} ${year}`;
       }
+      return `${sDay} ${sMonth} – ${eDay} ${eMonth} ${year}`;
     } catch {}
   }
   return event.dateDisplay || event.date || "Upcoming Summit";
@@ -1506,30 +1517,33 @@ function EventDetail() {
               <b>2,500</b> Visitors expected
             </span>
             <span>
-              <b>18</b> Live sessions
+              <b>{Array.isArray(event.schedules) && event.schedules.length > 0 ? event.schedules.length : (event.liveSessions ?? 0)}</b> Live sessions
             </span>
           </div>
           <h3>Event programme</h3>
-          {[
-            ["09:00", "Doors open & welcome coffee"],
-            ["10:30", "The State of Haitian Entrepreneurship"],
-            ["12:00", "Marketplace tours & product showcases"],
-            ["15:00", "Founder conversations: Building to last"],
-            ["17:00", "Business connections reception"],
-          ].map((x) => (
-            <div className="schedule" key={x[0] + x[1]}>
-              <b>{x[0]}</b>
-              <span>{x[1]}</span>
-              <small>Grand Hall</small>
+          {Array.isArray(event.schedules) && event.schedules.length > 0 ? (
+            event.schedules.map((item: any, idx: number) => (
+              <div className="schedule" key={item.id || `${item.time}-${item.title}-${idx}`}>
+                <b>{item.time || item.timeSlot}</b>
+                <span>
+                  {item.dayNumber && Number(item.dayNumber) > 1 ? `Day ${item.dayNumber} · ` : ""}
+                  {item.title}
+                </span>
+                <small>{item.location || "Grand Hall"}</small>
+              </div>
+            ))
+          ) : (
+            <div style={{ padding: "14px 16px", background: "#faf8f5", borderRadius: 10, border: "1px solid #eae5db", color: "#666", fontSize: 13.5, marginBottom: 18 }}>
+              Program schedule for this summit will be announced shortly.
             </div>
-          ))}
+          )}
           <h3>Venue & location</h3>
           <div className="map">
             <MapPin />
             <span>
-              <b>{event.venue}</b>
+              <b>{event.venue || event.venueName || "Convention Center"}</b>
               <br />
-              Juvenat 7, Pétion-Ville, Haiti
+              {event.venueAddress || `${event.city || "Port-au-Prince"}, Haiti`}
             </span>
           </div>
         </div>
@@ -2970,6 +2984,8 @@ function Dashboard({
 
   const toDateInput = (raw: any, fallback: string) => {
     if (!raw) return fallback;
+    const m = String(raw).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
     const d = new Date(raw);
     if (Number.isNaN(d.getTime())) return fallback;
     return d.toISOString().slice(0, 10);
@@ -3084,13 +3100,14 @@ function Dashboard({
         }
       }
 
-      const s = new Date(newEventStartDate);
-      const eDate = new Date(newEventEndDate);
-      const sMonth = s.toLocaleDateString(undefined, { month: "short" });
-      const eMonth = eDate.toLocaleDateString(undefined, { month: "short" });
+      const s = parseCalendarDateUtc(newEventStartDate) || new Date(`${newEventStartDate}T12:00:00.000Z`);
+      const eDate = parseCalendarDateUtc(newEventEndDate) || new Date(`${newEventEndDate}T12:00:00.000Z`);
+      const activeLang = getCurrentLanguage();
+      const sMonth = formatLocalizedShortMonth(s, activeLang, true);
+      const eMonth = formatLocalizedShortMonth(eDate, activeLang, true);
       const dateDisplay = sMonth === eMonth
-        ? `${s.getDate()}–${eDate.getDate()} ${sMonth} ${eDate.getFullYear()}`
-        : `${s.getDate()} ${sMonth} – ${eDate.getDate()} ${eMonth} ${eDate.getFullYear()}`;
+        ? `${s.getUTCDate()}–${eDate.getUTCDate()} ${sMonth} ${eDate.getUTCFullYear()}`
+        : `${s.getUTCDate()} ${sMonth} – ${eDate.getUTCDate()} ${eMonth} ${eDate.getUTCFullYear()}`;
 
       const finalCoverUrl = uploadedCoverUrl
         ? uploadedCoverUrl
@@ -3575,12 +3592,12 @@ function Dashboard({
                 </small>
               </div>
 
-              {/* Venue & Price */}
-              <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 12 }}>
+              {/* Venue Name, Full Address & Price */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div>
-                  <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Venue Name & Address</label>
+                  <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Venue Name</label>
                   <input
-                    placeholder="Palais Sans-Souci Convention Center"
+                    placeholder="e.g. Brise de Mer"
                     value={newEventVenue}
                     onChange={(e) => setNewEventVenue(e.target.value)}
                     style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
@@ -3596,6 +3613,15 @@ function Dashboard({
                     style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
                   />
                 </div>
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Venue Full Address</label>
+                <input
+                  placeholder="e.g. Boulevard du Cap, Cap-Haïtien, Haiti"
+                  value={newEventVenueAddress}
+                  onChange={(e) => setNewEventVenueAddress(e.target.value)}
+                  style={{ width: "100%", padding: 10, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                />
               </div>
 
               {/* Status (editable when updating an existing summit) */}
@@ -3670,6 +3696,7 @@ function DashboardPlaceholder({
   const [rawItems, setItems] = useState<any[]>(() => dashboardDataCache.get(cacheKey) || []);
   const [loading, setLoading] = useState<boolean>(() => !dashboardDataCache.has(cacheKey));
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [programModalEvent, setProgramModalEvent] = useState<any | null>(null);
   const [editingEntity, setEditingEntity] = useState<{ type: AdminEntityType; mode?: "create" | "edit"; record: any } | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
@@ -3919,6 +3946,25 @@ function DashboardPlaceholder({
                             <Pencil size={13} /> Edit
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => setProgramModalEvent(e)}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            background: "#faf4ec",
+                            color: "var(--crimson)",
+                            border: "1px solid #e6d6c3",
+                            padding: "5px 10px",
+                            borderRadius: 6,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Program & Venue
+                        </button>
                         {confirmDeleteId === e.id ? (
                           <>
                             <button
@@ -6068,6 +6114,24 @@ function DashboardPlaceholder({
               setItems((prev) => prev.map((x) => (x.id === saved.id ? { ...x, ...saved } : x)));
             }
             dashboardDataCache.delete(cacheKey);
+          }}
+          notify={notify}
+        />
+      )}
+      {programModalEvent && (
+        <EventProgramVenueModal
+          event={programModalEvent}
+          onClose={() => setProgramModalEvent(null)}
+          onMutated={() => {
+            dashboardDataCache.delete(cacheKey);
+            ApiService.getAdminEvents()
+              .then((res: any) => {
+                if (Array.isArray(res)) {
+                  dashboardDataCache.set(cacheKey, res);
+                  setItems(res);
+                }
+              })
+              .catch(() => {});
           }}
           notify={notify}
         />

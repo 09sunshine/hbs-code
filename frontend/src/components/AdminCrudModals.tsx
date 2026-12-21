@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { X } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { CalendarClock, MapPin, Pencil, Plus, Trash2, X } from "lucide-react";
 import { ApiService } from "../services/api.service";
 import { ConfirmActionModal, formatRoleLabel } from "./RolePortalViews";
 import { ImageUploaderField } from "./ImageUploaderField";
@@ -867,6 +867,429 @@ export function AdminEntityEditor({
         busy={saving}
         onConfirm={handleConfirmedSave}
         onCancel={() => !saving && setConfirmOpen(false)}
+      />
+    </>
+  );
+}
+
+export function EventProgramVenueModal({
+  event,
+  onClose,
+  onMutated,
+  notify,
+}: {
+  event: any;
+  onClose: () => void;
+  onMutated: () => void;
+  notify: (msg: string, type?: "success" | "error") => void;
+}) {
+  const [loading, setLoading] = useState(true);
+  const [venueName, setVenueName] = useState(event?.venue || "Convention Center");
+  const [venueAddress, setVenueAddress] = useState(event?.venueAddress || `${event?.city || "Port-au-Prince"}, Haiti`);
+  const [venueCapacity, setVenueCapacity] = useState("2500");
+  const [venuePhone, setVenuePhone] = useState("");
+  const [savingVenue, setSavingVenue] = useState(false);
+
+  const [schedules, setSchedules] = useState<any[]>([]);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+  const [dayNumber, setDayNumber] = useState("1");
+  const [timeSlot, setTimeSlot] = useState("09:00");
+  const [sessionTitle, setSessionTitle] = useState("");
+  const [sessionLocation, setSessionLocation] = useState("Grand Hall");
+  const [savingSession, setSavingSession] = useState(false);
+
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    detail?: string;
+    danger?: boolean;
+    confirmLabel: string;
+    run: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const loadProgram = async () => {
+    if (!event?.id) return;
+    setLoading(true);
+    try {
+      const data: any = await ApiService.getAdminEventProgram(event.id);
+      if (data?.venue) {
+        setVenueName(data.venue.name || "");
+        setVenueAddress(data.venue.address || "");
+        setVenueCapacity(String(data.venue.capacity ?? 2500));
+        setVenuePhone(data.venue.contactPhone || "");
+      }
+      setSchedules(Array.isArray(data?.schedules) ? data.schedules : []);
+    } catch (err: any) {
+      notify(err.message || "Failed to load summit program & venue.", "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadProgram();
+  }, [event?.id]);
+
+  const handleSaveVenue = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!venueName.trim() || !venueAddress.trim()) {
+      notify("Venue name and full address are required.", "error");
+      return;
+    }
+    setConfirmState({
+      title: "Confirm Venue & Location Update",
+      message: `Update venue for "${event.title}" to "${venueName.trim()}" (${venueAddress.trim()})?`,
+      detail: "This updates the Venue & Location section on the public summit page immediately.",
+      confirmLabel: "Save Venue",
+      run: async () => {
+        setSavingVenue(true);
+        try {
+          await ApiService.updateAdminEventVenue(event.id, {
+            name: venueName.trim(),
+            address: venueAddress.trim(),
+            capacity: Number(venueCapacity) || 2500,
+            contactPhone: venuePhone.trim() || undefined,
+          });
+          notify("Summit venue & location saved.");
+          await loadProgram();
+          onMutated();
+        } catch (err: any) {
+          notify(err.message || "Failed to save venue.", "error");
+        } finally {
+          setSavingVenue(false);
+        }
+      },
+    });
+  };
+
+  const resetSessionForm = () => {
+    setEditingScheduleId(null);
+    setDayNumber("1");
+    setTimeSlot("09:00");
+    setSessionTitle("");
+    setSessionLocation("Grand Hall");
+  };
+
+  const handleSaveSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!timeSlot.trim() || !sessionTitle.trim()) {
+      notify("Session time and title are required.", "error");
+      return;
+    }
+    setSavingSession(true);
+    try {
+      if (editingScheduleId) {
+        await ApiService.updateAdminEventSchedule(event.id, editingScheduleId, {
+          dayNumber: Math.max(1, Number(dayNumber) || 1),
+          timeSlot: timeSlot.trim(),
+          title: sessionTitle.trim(),
+          location: sessionLocation.trim() || "Grand Hall",
+        });
+        notify("Program session updated.");
+      } else {
+        await ApiService.createAdminEventSchedule(event.id, {
+          dayNumber: Math.max(1, Number(dayNumber) || 1),
+          timeSlot: timeSlot.trim(),
+          title: sessionTitle.trim(),
+          location: sessionLocation.trim() || "Grand Hall",
+        });
+        notify("Program session added.");
+      }
+      resetSessionForm();
+      await loadProgram();
+      onMutated();
+    } catch (err: any) {
+      notify(err.message || "Failed to save program session.", "error");
+    } finally {
+      setSavingSession(false);
+    }
+  };
+
+  const handleDeleteSession = (s: any) => {
+    setConfirmState({
+      title: "Delete Program Session?",
+      message: `Remove "${s.timeSlot} — ${s.title}" from "${event.title}"?`,
+      detail: "This permanently deletes the session from Supabase and removes it from the public Event Programme.",
+      danger: true,
+      confirmLabel: "Delete Session",
+      run: async () => {
+        try {
+          await ApiService.deleteAdminEventSchedule(event.id, s.id);
+          if (editingScheduleId === s.id) resetSessionForm();
+          notify("Program session deleted.");
+          await loadProgram();
+          onMutated();
+        } catch (err: any) {
+          notify(err.message || "Failed to delete session.", "error");
+        }
+      },
+    });
+  };
+
+  const executeConfirm = async () => {
+    if (!confirmState) return;
+    setConfirmBusy(true);
+    try {
+      await confirmState.run();
+      setConfirmState(null);
+    } finally {
+      setConfirmBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div
+        style={{
+          position: "fixed",
+          inset: 0,
+          background: "rgba(10, 17, 40, 0.65)",
+          backdropFilter: "blur(4px)",
+          zIndex: 1200,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 16,
+        }}
+        onClick={onClose}
+      >
+        <div
+          style={{
+            background: "#fff",
+            borderRadius: 16,
+            padding: 26,
+            maxWidth: 740,
+            width: "100%",
+            maxHeight: "90vh",
+            overflowY: "auto",
+            boxShadow: "0 24px 60px rgba(0,0,0,0.28)",
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
+            <div>
+              <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--crimson)" }}>
+                SUMMIT OPERATIONS
+              </span>
+              <h3 style={{ margin: "4px 0 0", fontSize: 20, color: "var(--midnight)" }}>
+                Program & Venue — {event.title}
+              </h3>
+            </div>
+            <button type="button" onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}>
+              <X size={20} color="#666" />
+            </button>
+          </div>
+
+          {loading ? (
+            <p style={{ color: "#666", padding: "20px 0" }}>Loading summit program & venue…</p>
+          ) : (
+            <div style={{ display: "grid", gap: 22 }}>
+              {/* Venue & Location Section */}
+              <form
+                onSubmit={handleSaveVenue}
+                style={{ background: "#faf8f5", border: "1px solid #eae5db", borderRadius: 12, padding: 18 }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+                  <MapPin size={17} color="var(--crimson)" />
+                  <h4 style={{ margin: 0, fontSize: 15, color: "var(--midnight)" }}>Venue & Location</h4>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  <div>
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Venue Name *</label>
+                    <input
+                      required
+                      value={venueName}
+                      onChange={(e) => setVenueName(e.target.value)}
+                      placeholder="e.g. Brise de Mer"
+                      style={{ width: "100%", padding: 9, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Full Street Address *</label>
+                    <input
+                      required
+                      value={venueAddress}
+                      onChange={(e) => setVenueAddress(e.target.value)}
+                      placeholder="e.g. Boulevard du Cap, Cap-Haïtien, Haiti"
+                      style={{ width: "100%", padding: 9, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Venue Capacity</label>
+                    <input
+                      type="number"
+                      min={10}
+                      max={500000}
+                      value={venueCapacity}
+                      onChange={(e) => setVenueCapacity(e.target.value)}
+                      style={{ width: "100%", padding: 9, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Venue Contact Phone</label>
+                    <input
+                      value={venuePhone}
+                      onChange={(e) => setVenuePhone(e.target.value)}
+                      placeholder="+509 ..."
+                      style={{ width: "100%", padding: 9, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
+                  <button type="submit" className="button small" disabled={savingVenue}>
+                    {savingVenue ? "Saving…" : "Save Venue"}
+                  </button>
+                </div>
+              </form>
+
+              {/* Event Program Section */}
+              <div style={{ background: "#fff", border: "1px solid #eae5db", borderRadius: 12, padding: 18 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <CalendarClock size={17} color="var(--crimson)" />
+                    <h4 style={{ margin: 0, fontSize: 15, color: "var(--midnight)" }}>
+                      Event Programme ({schedules.length} {schedules.length === 1 ? "session" : "sessions"})
+                    </h4>
+                  </div>
+                </div>
+
+                {/* Add / Edit Session Form */}
+                <form
+                  onSubmit={handleSaveSession}
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "80px 110px 1fr 140px auto",
+                    gap: 8,
+                    alignItems: "end",
+                    background: "#f8f9fb",
+                    padding: 12,
+                    borderRadius: 10,
+                    marginBottom: 14,
+                  }}
+                >
+                  <div>
+                    <label style={{ display: "block", fontSize: 11, fontWeight: 600, marginBottom: 3 }}>Day</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={dayNumber}
+                      onChange={(e) => setDayNumber(e.target.value)}
+                      style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid #ccc", boxSizing: "border-box" }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: 11, fontWeight: 600, marginBottom: 3 }}>Time *</label>
+                    <input
+                      required
+                      value={timeSlot}
+                      onChange={(e) => setTimeSlot(e.target.value)}
+                      placeholder="09:00"
+                      style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid #ccc", boxSizing: "border-box" }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: 11, fontWeight: 600, marginBottom: 3 }}>Session Title *</label>
+                    <input
+                      required
+                      value={sessionTitle}
+                      onChange={(e) => setSessionTitle(e.target.value)}
+                      placeholder="e.g. Doors open & welcome coffee"
+                      style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid #ccc", boxSizing: "border-box" }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: 11, fontWeight: 600, marginBottom: 3 }}>Room / Hall</label>
+                    <input
+                      value={sessionLocation}
+                      onChange={(e) => setSessionLocation(e.target.value)}
+                      placeholder="Grand Hall"
+                      style={{ width: "100%", padding: 8, borderRadius: 6, border: "1px solid #ccc", boxSizing: "border-box" }}
+                    />
+                  </div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button type="submit" className="button small" disabled={savingSession} style={{ padding: "8px 12px" }}>
+                      <Plus size={14} /> {editingScheduleId ? "Update" : "Add"}
+                    </button>
+                    {editingScheduleId && (
+                      <button type="button" className="button small outline" onClick={resetSessionForm} style={{ padding: "8px 10px" }}>
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </form>
+
+                {schedules.length === 0 ? (
+                  <p style={{ color: "#777", fontSize: 13, margin: "8px 0 0" }}>
+                    No program sessions added yet for this summit. Use the form above to add sessions.
+                  </p>
+                ) : (
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {schedules.map((s) => (
+                      <div
+                        key={s.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 10,
+                          padding: "10px 12px",
+                          borderRadius: 8,
+                          border: editingScheduleId === s.id ? "1.5px solid var(--crimson)" : "1px solid #ece7dd",
+                          background: "#fff",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                          <span style={{ fontSize: 11, fontWeight: 700, background: "#f3f5f8", color: "var(--midnight)", padding: "3px 7px", borderRadius: 5 }}>
+                            Day {s.dayNumber || 1}
+                          </span>
+                          <b style={{ color: "var(--crimson)", minWidth: 52 }}>{s.timeSlot}</b>
+                          <span style={{ fontWeight: 600, color: "var(--midnight)" }}>{s.title}</span>
+                          <small style={{ color: "#666" }}>· {s.location}</small>
+                        </div>
+                        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingScheduleId(s.id);
+                              setDayNumber(String(s.dayNumber || 1));
+                              setTimeSlot(s.timeSlot || "09:00");
+                              setSessionTitle(s.title || "");
+                              setSessionLocation(s.location || "Grand Hall");
+                            }}
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                          >
+                            <Pencil size={12} /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSession(s)}
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "transparent", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                          >
+                            <Trash2 size={12} /> Delete
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <ConfirmActionModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ""}
+        message={confirmState?.message || ""}
+        detail={confirmState?.detail}
+        danger={Boolean(confirmState?.danger)}
+        confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        busy={confirmBusy}
+        onConfirm={executeConfirm}
+        onCancel={() => !confirmBusy && setConfirmState(null)}
       />
     </>
   );
