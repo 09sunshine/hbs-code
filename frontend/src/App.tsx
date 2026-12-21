@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -2030,6 +2030,270 @@ function ExhibitorsPage() {
             >
               Clear filters
             </button>
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}
+
+function normalizeSafeHttpUrl(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const trimmed = raw.trim();
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {}
+  return null;
+}
+
+function ExhibitorDetail() {
+  const { id } = useParams();
+  const [exhibitor, setExhibitor] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
+  const loadExhibitor = useCallback(() => {
+    const rawId = String(id || "").trim();
+    if (!rawId || rawId.length > 100 || !/^[a-zA-Z0-9_-]+$/.test(rawId)) {
+      setNotFound(true);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setNotFound(false);
+    ApiService.getExhibitorById(rawId)
+      .then((res: any) => {
+        if (res && res.id) {
+          setExhibitor(res);
+        } else {
+          setNotFound(true);
+        }
+      })
+      .catch(() => setNotFound(true))
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  useEffect(() => {
+    loadExhibitor();
+  }, [loadExhibitor]);
+
+  usePublicDirectorySync(loadExhibitor);
+
+  if (loading && !exhibitor) {
+    return (
+      <main className="section" style={{ minHeight: "55vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <p style={{ color: "#666" }}>Loading exhibitor profile…</p>
+      </main>
+    );
+  }
+
+  if (notFound || !exhibitor) {
+    return (
+      <main className="section" style={{ minHeight: "55vh", textAlign: "center", padding: "90px 20px" }}>
+        <h2>Exhibitor Not Found</h2>
+        <p style={{ color: "#666", marginBottom: 22 }}>
+          This exhibitor profile is unavailable or has not been published yet.
+        </p>
+        <Link to="/exhibitors" className="button">
+          Browse verified exhibitors
+        </Link>
+      </main>
+    );
+  }
+
+  const safeWebsite = normalizeSafeHttpUrl(exhibitor.website);
+
+  return (
+    <main style={{ paddingTop: 110, paddingBottom: 80 }}>
+      <section className="section" style={{ maxWidth: 1100, margin: "0 auto" }}>
+        <Link
+          to="/exhibitors"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            fontSize: 13,
+            fontWeight: 600,
+            color: "var(--crimson)",
+            marginBottom: 24,
+          }}
+        >
+          ← Back to exhibitors
+        </Link>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+            gap: 32,
+            alignItems: "center",
+            background: "#fff",
+            border: "1px solid #eae5db",
+            borderRadius: 16,
+            padding: 28,
+            marginBottom: 32,
+          }}
+        >
+          <div
+            style={{
+              height: 280,
+              background: "#ffffff",
+              border: "1px solid #f0ebe1",
+              borderRadius: 12,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 24,
+              position: "relative",
+            }}
+          >
+            <img
+              src={exhibitor.image || photos.artisan}
+              alt={exhibitor.name}
+              style={{ width: "100%", height: "100%", objectFit: "contain" }}
+            />
+            {exhibitor.isVerified !== false && (
+              <span
+                style={{
+                  position: "absolute",
+                  left: 14,
+                  bottom: 14,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  background: "#f8f5ef",
+                  border: "1px solid #e7ded2",
+                  padding: "6px 10px",
+                  borderRadius: 999,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: "var(--midnight)",
+                }}
+              >
+                <ShieldCheck size={14} color="#137333" /> Verified Exhibitor
+              </span>
+            )}
+          </div>
+
+          <div>
+            <small
+              style={{
+                color: "var(--crimson)",
+                fontSize: 11,
+                fontWeight: 700,
+                letterSpacing: "0.12em",
+                textTransform: "uppercase",
+                display: "block",
+                marginBottom: 8,
+              }}
+            >
+              {exhibitor.category || "General Business"} · {exhibitor.city || "Port-au-Prince"}
+              {exhibitor.country ? `, ${exhibitor.country}` : ""}
+            </small>
+            <h1 style={{ fontSize: "clamp(28px, 4vw, 42px)", margin: "0 0 12px", color: "var(--midnight)" }}>
+              {exhibitor.name}
+            </h1>
+            <p style={{ fontSize: 16, lineHeight: 1.65, color: "#444", margin: "0 0 20px" }}>
+              {exhibitor.copy || "Enterprise showcase at Haitian Business Summit."}
+            </p>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+              {safeWebsite && (
+                <a
+                  href={safeWebsite}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="button small"
+                >
+                  Visit website <ArrowRight size={15} />
+                </a>
+              )}
+              <Link to="/events" className="button small outline">
+                Meet at upcoming summits
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+            gap: 24,
+          }}
+        >
+          <div style={{ background: "#fff", border: "1px solid #eae5db", borderRadius: 14, padding: 24 }}>
+            <Eyebrow>About the enterprise</Eyebrow>
+            <h3 style={{ marginTop: 6, marginBottom: 12, color: "var(--midnight)" }}>Company Story & Showcase</h3>
+            <p style={{ color: "#444", fontSize: 14.5, lineHeight: 1.7, margin: 0 }}>
+              {exhibitor.story || exhibitor.copy || "Registered exhibitor partnering with Haitian Business Summit."}
+            </p>
+          </div>
+
+          <div style={{ background: "#faf8f5", border: "1px solid #eae5db", borderRadius: 14, padding: 24 }}>
+            <Eyebrow>Business details</Eyebrow>
+            <h3 style={{ marginTop: 6, marginBottom: 14, color: "var(--midnight)" }}>Directory Information</h3>
+            <div style={{ display: "grid", gap: 12, fontSize: 14, color: "#333" }}>
+              <div>
+                <small style={{ display: "block", color: "#777", fontSize: 11, textTransform: "uppercase" }}>Industry</small>
+                <b>{exhibitor.category || "General Business"}</b>
+              </div>
+              <div>
+                <small style={{ display: "block", color: "#777", fontSize: 11, textTransform: "uppercase" }}>Location</small>
+                <b>
+                  {exhibitor.city || "Port-au-Prince"}
+                  {exhibitor.country ? `, ${exhibitor.country}` : ", Haiti"}
+                </b>
+              </div>
+              {exhibitor.phone && (
+                <div>
+                  <small style={{ display: "block", color: "#777", fontSize: 11, textTransform: "uppercase" }}>Contact Phone</small>
+                  <b>{exhibitor.phone}</b>
+                </div>
+              )}
+              {safeWebsite && (
+                <div>
+                  <small style={{ display: "block", color: "#777", fontSize: 11, textTransform: "uppercase" }}>Website</small>
+                  <a
+                    href={safeWebsite}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "var(--crimson)", fontWeight: 600, wordBreak: "break-all" }}
+                  >
+                    {safeWebsite}
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {Array.isArray(exhibitor.products) && exhibitor.products.length > 0 && (
+          <div style={{ marginTop: 32, background: "#fff", border: "1px solid #eae5db", borderRadius: 14, padding: 24 }}>
+            <Eyebrow>Catalog</Eyebrow>
+            <h3 style={{ marginTop: 6, marginBottom: 16, color: "var(--midnight)" }}>Products & Services</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16 }}>
+              {exhibitor.products.map((prod: any) => (
+                <div
+                  key={prod.id || prod.name}
+                  style={{ border: "1px solid #ece7dd", borderRadius: 10, padding: 14, background: "#faf8f5" }}
+                >
+                  {prod.imageUrl && (
+                    <img
+                      src={prod.imageUrl}
+                      alt={prod.name}
+                      style={{ width: "100%", height: 130, objectFit: "contain", background: "#fff", borderRadius: 8, marginBottom: 10, padding: 8 }}
+                    />
+                  )}
+                  <b style={{ display: "block", fontSize: 15, color: "var(--midnight)", marginBottom: 4 }}>{prod.name}</b>
+                  {prod.description && <p style={{ margin: 0, fontSize: 13, color: "#555", lineHeight: 1.5 }}>{prod.description}</p>}
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </section>
@@ -6813,7 +7077,7 @@ function AppRoutes() {
           element={
             <>
               <Header />
-              <SimplePage type="about" />
+              <ExhibitorDetail />
               <Footer />
             </>
           }

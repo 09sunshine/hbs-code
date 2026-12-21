@@ -131,15 +131,30 @@ export class ExhibitorsController {
    */
   static async getExhibitorById(req: Request, res: Response, next: NextFunction) {
     try {
-      const id = String(req.params.id);
+      res.setHeader("Cache-Control", "no-store, max-age=0");
+      const id = String(req.params.id || "").trim();
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+      const cacheVersion = (await redisClient.get("cache:v:exhibitors")) || "1";
+      const cacheKey = `exhibitors:profile:v${cacheVersion}:${id}`;
+      const cached = await redisClient.get(cacheKey);
+      if (cached) {
+        return sendSuccess(res, JSON.parse(cached));
+      }
+
       const isConnected = await checkDatabaseConnection();
 
       if (isConnected) {
+        if (!isUuid) {
+          throw AppError.notFound(`Exhibitor '${id}' not found.`);
+        }
+
         const rows = await db
           .select({
             id: exhibitorProfiles.id,
+            organizationId: organizations.id,
             name: organizations.name,
-            category: organizations.city,
+            category: businessCategories.name,
             city: organizations.city,
             image: organizations.logoUrl,
             copy: exhibitorProfiles.pitch,
@@ -150,17 +165,58 @@ export class ExhibitorsController {
           })
           .from(exhibitorProfiles)
           .innerJoin(organizations, eq(exhibitorProfiles.organizationId, organizations.id))
-          .where(eq(exhibitorProfiles.id, id))
+          .leftJoin(businessCategories, eq(exhibitorProfiles.categoryId, businessCategories.id))
+          .where(
+            and(
+              eq(exhibitorProfiles.id, id),
+              eq(exhibitorProfiles.isPublished, true),
+              ne(organizations.status, "suspended"),
+            ),
+          )
           .limit(1);
 
         if (rows.length > 0) {
-          return sendSuccess(res, rows[0]);
+          const r = rows[0];
+          const productRows = await db
+            .select({
+              id: products.id,
+              name: products.title,
+              description: products.description,
+              priceRange: products.priceRange,
+              imageUrl: products.imageUrl,
+            })
+            .from(products)
+            .where(eq(products.organizationId, r.organizationId))
+            .limit(12);
+
+          const payload = {
+            id: r.id,
+            name: r.name,
+            category: r.category || "General Business",
+            city: r.city || "Port-au-Prince",
+            country: "Haiti",
+            image: r.image || "/images/artisan.webp",
+            copy: r.copy || "Enterprise showcase at Haitian Business Summit.",
+            story: r.story || "Registered exhibitor partnering with Haitian Business Summit.",
+            website: r.website || "",
+            phone: r.phone || "",
+            isVerified: r.isVerified,
+            products: productRows || [],
+          };
+          await redisClient.set(cacheKey, JSON.stringify(payload), "EX", 60);
+          return sendSuccess(res, payload);
         }
+
+        throw AppError.notFound(`Exhibitor '${id}' not found.`);
+      }
+
+      if (env.NODE_ENV === "production") {
+        throw AppError.notFound(`Exhibitor '${id}' not found.`);
       }
 
       const match = initialExhibitorsData.find((x) => x.id === id);
       if (match) {
-        return sendSuccess(res, match);
+        return sendSuccess(res, { ...match, products: [] });
       }
 
       throw AppError.notFound(`Exhibitor '${id}' not found.`);

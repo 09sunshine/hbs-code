@@ -8,7 +8,7 @@ export const exhibitorsRouter = Router();
 
 // Public endpoints
 exhibitorsRouter.get("/", searchLimiter, ExhibitorsController.listExhibitors);
-exhibitorsRouter.get("/:id", ExhibitorsController.getExhibitorById);
+exhibitorsRouter.get("/:id", searchLimiter, ExhibitorsController.getExhibitorById);
 
 // Authenticated exhibitor workspace endpoints
 exhibitorsRouter.get(
