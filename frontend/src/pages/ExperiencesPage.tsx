@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Sparkles, CalendarDays, MapPin, Ticket, CheckCircle2, ArrowRight, CreditCard, ShieldCheck, AlertCircle, RefreshCw, Search } from "lucide-react";
 import { ApiService } from "../services/api.service";
+import { PaymentMethodHint } from "../components/PaymentMethodHint";
 
 import { formatLocalizedDateTime, getCurrentLanguage, translate, useLanguage } from "../i18n";
 
@@ -434,6 +435,7 @@ export function ExperiencesPage() {
                       ))}
                     </div>
                   </div>
+                  <PaymentMethodHint method={paymentMethod} />
 
                   {(paymentMethod === "moncash" || paymentMethod === "moncash_ussd" || paymentMethod === "natcash" || paymentMethod === "natcash_ussd") && (
                     <div>

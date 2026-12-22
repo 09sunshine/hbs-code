@@ -74,6 +74,7 @@ import {
   formatRoleLabel,
 } from "./components/RolePortalViews";
 import { AdminEntityEditor, EventProgramVenueModal, type AdminEntityType } from "./components/AdminCrudModals";
+import { PaymentMethodHint } from "./components/PaymentMethodHint";
 import { usePublicDirectorySync } from "./components/ImageUploaderField";
 import {
   hasPaymReturnQuery,
@@ -1701,6 +1702,7 @@ function EventDetail() {
                 <option value="carte">Pay'm — Card (Square in USD)</option>
                 <option value="paypal">PayPal (USD)</option>
               </select>
+              <PaymentMethodHint method={method} />
               {(method === "moncash_ussd" || method === "natcash_ussd" || method === "natcash") && (
                 <input
                   required={method === "moncash_ussd" || method === "natcash_ussd" || Boolean(paymentError?.requiresPhoneForUssd)}
@@ -1806,6 +1808,7 @@ function EventDetail() {
                 <option value="carte">Pay'm — Card (Square in USD)</option>
                 <option value="paypal">PayPal (USD)</option>
               </select>
+              <PaymentMethodHint method={method} />
               {(method === "moncash_ussd" || method === "natcash_ussd" || method === "natcash") && (
                 <input
                   required={method === "moncash_ussd" || method === "natcash_ussd" || Boolean(paymentError?.requiresPhoneForUssd)}

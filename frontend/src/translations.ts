@@ -3486,4 +3486,24 @@ export const copy: Record<string, { fr: string; ht: string }> = {
     fr: "Confirmer et enregistrer",
     ht: "Konfime epi sove frè a",
   },
+  "Redirects you to the MonCash web/app checkout to approve with your wallet PIN.": {
+    fr: "Vous redirige vers la page ou l'application MonCash pour valider avec votre code PIN.",
+    ht: "Voye ou sou paj oswa aplikasyon MonCash la pou w konfime ak kòd PIN ou.",
+  },
+  "Sends a direct USSD pop-up prompt to your phone (no browser redirect or mobile data needed).": {
+    fr: "Envoie une invite USSD directe sur votre téléphone (sans redirection ni données mobiles).",
+    ht: "Voye yon mesaj USSD dirèk sou telefòn ou (san chanje paj epi san entènèt).",
+  },
+  "Redirects you to the NatCash web/app checkout to approve with your wallet PIN.": {
+    fr: "Vous redirige vers la page ou l'application NatCash pour valider avec votre code PIN.",
+    ht: "Voye ou sou paj oswa aplikasyon NatCash la pou w konfime ak kòd PIN ou.",
+  },
+  "Pay securely in USD using Visa, Mastercard, or debit/credit card via Square.": {
+    fr: "Payez en toute sécurité en USD par carte Visa, Mastercard ou carte bancaire via Square.",
+    ht: "Peye an sekirite an USD ak kat Visa, Mastercard oswa kat labank atravè Square.",
+  },
+  "Redirects you to PayPal to complete your payment in USD.": {
+    fr: "Vous redirige vers PayPal pour finaliser votre paiement en USD.",
+    ht: "Voye ou sou PayPal pou w fini peman ou an USD.",
+  },
 };

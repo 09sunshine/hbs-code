@@ -3,6 +3,7 @@ import { CheckCircle2, ArrowRight, ShieldCheck, AlertCircle, DollarSign } from "
 import { ApiService } from "../services/api.service";
 import { getCurrentLanguage, translate } from "../i18n";
 import { usePublicDirectorySync } from "../components/ImageUploaderField";
+import { PaymentMethodHint } from "../components/PaymentMethodHint";
 
 export function PitchPage() {
   const [pitchFeeUsd, setPitchFeeUsd] = useState<number>(10);
@@ -277,6 +278,7 @@ export function PitchPage() {
                   ))}
                 </div>
               </div>
+              <PaymentMethodHint method={paymentMethod} />
 
               {paymentMethod !== "paypal" && (
                 <div>
