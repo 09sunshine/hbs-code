@@ -61,6 +61,7 @@ describe("Payments API Hardening Integration Tests (Pay'm & Security)", () => {
     // Strict schema rejects injected isPaid field
     const tampered = await request(app)
       .post("/api/v1/payments/create-intent")
+      .set("Authorization", `Bearer ${userAToken}`)
       .send({
         amount: 250,
         currency: "HTG",
@@ -72,6 +73,7 @@ describe("Payments API Hardening Integration Tests (Pay'm & Security)", () => {
     // Rejects amount < 20 HTG for Pay'm
     const tooLow = await request(app)
       .post("/api/v1/payments/create-intent")
+      .set("Authorization", `Bearer ${userAToken}`)
       .send({
         amount: 10,
         currency: "HTG",
@@ -196,9 +198,11 @@ describe("Payments API Hardening Integration Tests (Pay'm & Security)", () => {
 
     const o1 = await request(app)
       .post("/api/v1/payments/create-intent")
+      .set("Authorization", `Bearer ${userAToken}`)
       .send({ amount: 300, currency: "HTG", paymentMethod: "moncash" });
     const o2 = await request(app)
       .post("/api/v1/payments/create-intent")
+      .set("Authorization", `Bearer ${userAToken}`)
       .send({ amount: 300, currency: "HTG", paymentMethod: "moncash" });
 
     const ref1 = o1.body.data.referenceId;
@@ -226,7 +230,9 @@ describe("Payments API Hardening Integration Tests (Pay'm & Security)", () => {
       .send(createdBody);
     expect(createdRes.status).toBe(200);
 
-    const checkPending = await request(app).get(`/api/v1/payments/status/${ref1}`);
+    const checkPending = await request(app)
+      .get(`/api/v1/payments/status/${ref1}`)
+      .set("Authorization", `Bearer ${userAToken}`);
     expect(checkPending.body.data.isPaid).toBe(false);
     expect(checkPending.body.data.status).toBe("PENDING");
 
@@ -269,7 +275,9 @@ describe("Payments API Hardening Integration Tests (Pay'm & Security)", () => {
       .send(replayBody);
     expect(replayRes.status).toBe(409);
 
-    const checkRef2 = await request(app).get(`/api/v1/payments/status/${ref2}`);
+    const checkRef2 = await request(app)
+      .get(`/api/v1/payments/status/${ref2}`)
+      .set("Authorization", `Bearer ${userAToken}`);
     expect(checkRef2.body.data.isPaid).toBe(false);
     expect(checkRef2.body.data.status).toBe("PENDING");
   });

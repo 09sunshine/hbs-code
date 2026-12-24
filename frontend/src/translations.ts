@@ -3633,4 +3633,22 @@ export const copy: Record<string, { fr: string; ht: string }> = {
     fr: "Recommandé : 800×1000 px (portrait 4:5) ou 800×800 px avec le visage dans le tiers supérieur (PNG/JPG/WebP, max 2 Mo).",
     ht: "Rekòmande : 800×1000 px (pòtrè 4:5) oswa 800×800 px ak figi ou nan tèt foto a (PNG/JPG/WebP, maksimòm 2MB).",
   },
+  "SUPPORT THIS VENTURE": { fr: "SOUTENIR CE PROJET", ht: "SIPÒTE PWOJÈ SA A" },
+  "Sign in required to make a donation": {
+    fr: "Connexion requise pour faire un don",
+    ht: "Ou dwe konekte pou w fè yon don",
+  },
+  "For payment security, you must be signed in to your HBS account before initiating a Pay'm transaction.": {
+    fr: "Pour la sécurité des paiements, vous devez être connecté à votre compte HBS avant d'initier une transaction Pay'm.",
+    ht: "Pou sekirite peman yo, ou dwe konekte sou kont HBS ou anvan w kòmanse yon tranzaksyon Pay'm.",
+  },
+  "Sign in to Donate": { fr: "Se connecter pour donner", ht: "Konekte pou w bay don" },
+  "Create Account": { fr: "Créer un compte", ht: "Kreye yon kont" },
+  "Donation Amount (USD $) *": { fr: "Montant du don (USD $) *", ht: "Montan don an (USD $) *" },
+  "Enter amount in USD": { fr: "Saisissez le montant en USD", ht: "Antre montan an an USD" },
+  "Pay'm Payment Method *": { fr: "Méthode de paiement Pay'm *", ht: "Metòd peman Pay'm *" },
+  "Donate via Pay'm": { fr: "Faire un don via Pay'm", ht: "Fè yon don ak Pay'm" },
+  "Thank You for Your Donation!": { fr: "Merci pour votre don !", ht: "Mèsi pou don ou an!" },
+  "Make Another Donation": { fr: "Faire un autre don", ht: "Fè yon lòt don" },
+  "Verify Donation": { fr: "Vérifier le don", ht: "Verifye don an" },
 };

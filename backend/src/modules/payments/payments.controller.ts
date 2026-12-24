@@ -16,9 +16,9 @@ import { sendSuccess } from "../../utils/response.js";
 import { AppError } from "../../errors/app-error.js";
 import { logger } from "../../config/logger.js";
 import { db, checkDatabaseConnection } from "../../config/database.js";
-import { events, paymentOrders, sponsorshipPackages, vipExperiences } from "../../database/schema/index.js";
+import { events, paymentOrders, projectSubmissions, sponsorshipPackages, vipExperiences } from "../../database/schema/index.js";
 import { SettingsService } from "../../services/settings.service.js";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 export { paymentOrdersLedger };
 
@@ -63,6 +63,9 @@ export class PaymentsController {
    */
   static async createIntent(req: Request, res: Response, next: NextFunction) {
     try {
+      if (!req.user?.id) {
+        throw AppError.unauthorized("Please sign in to initiate a payment.");
+      }
       const {
         amount: clientAmount,
         currency = "USD",
@@ -186,6 +189,7 @@ export class PaymentsController {
         convertedAt: string;
       };
 
+      let donatedProjectName: string | undefined;
       if (orderType === "BOOTH" && boothNumber) {
         const prefix = String(boothNumber).trim().toUpperCase()[0];
         const authoritativeUsd = prefix === "C" ? 850 : prefix === "B" ? 500 : 350;
@@ -243,6 +247,41 @@ export class PaymentsController {
           throw AppError.badRequest("Project pitch submissions are currently free; no payment is required.");
         }
         conversion = await CurrencyService.convertUsdToHtg(authoritativeUsd);
+      } else if (orderType === "PROJECT_DONATION") {
+        if (normalizedProvider !== "PAYM") {
+          throw AppError.badRequest("Project donations must be processed via Pay'm.");
+        }
+        if (currency !== "USD") {
+          throw AppError.badRequest("Project donation amount must be specified in USD ($).");
+        }
+        const pid = String(projectId || "").trim();
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pid);
+        if (!isUuid) {
+          throw AppError.badRequest("Valid project UUID is required for project donation.");
+        }
+        const parsedUsd = Number(clientAmount);
+        if (!Number.isFinite(parsedUsd) || parsedUsd < 1 || parsedUsd > 100000) {
+          throw AppError.badRequest("Donation amount must be between $1 and $100,000 USD.");
+        }
+        const isConnected = await checkDatabaseConnection();
+        if (isConnected) {
+          const projRows = await db
+            .select({ id: projectSubmissions.id, projectName: projectSubmissions.projectName })
+            .from(projectSubmissions)
+            .where(
+              and(
+                eq(projectSubmissions.id, pid),
+                inArray(projectSubmissions.status, ["approved", "shortlisted"]),
+                eq(projectSubmissions.isPublished, true),
+              ),
+            )
+            .limit(1);
+          if (projRows.length === 0) {
+            throw AppError.notFound("Confirmed project not found for donation.");
+          }
+          donatedProjectName = projRows[0].projectName;
+        }
+        conversion = await CurrencyService.convertUsdToHtg(Number(parsedUsd.toFixed(2)));
       } else if (orderType === "B2B_MEETING") {
         if (!clientAmount || !Number.isFinite(Number(clientAmount)) || Number(clientAmount) <= 0) {
           throw AppError.badRequest("Valid positive B2B fee amount is required.");
@@ -277,6 +316,11 @@ export class PaymentsController {
       const internalReference = generatePaymReferenceId("INT");
       const orderNumber = `ORD-${Date.now().toString().slice(-6)}`;
 
+      const resolvedDescription =
+        orderType === "PROJECT_DONATION" && donatedProjectName
+          ? `Donation to Project: ${donatedProjectName}`
+          : description || `HBS Summit Order ${orderNumber}`;
+
       let gatewayResult;
       if (normalizedProvider === "PAYPAL") {
         gatewayResult = await PaymentsController.paypal.createPaymentIntent({
@@ -286,7 +330,7 @@ export class PaymentsController {
           paymentMethod: "paypal",
           returnUrl,
           cancelUrl,
-          description: description || `HBS Summit Order ${orderNumber}`,
+          description: resolvedDescription,
         });
       } else {
         gatewayResult = await PaymentsController.paym.createPaymentIntent({
@@ -296,7 +340,7 @@ export class PaymentsController {
           paymentMethod: paymentMethod as any,
           phoneNumber,
           returnUrl,
-          description: description || `HBS Summit Order ${orderNumber}`,
+          description: resolvedDescription,
         });
       }
 
@@ -309,7 +353,7 @@ export class PaymentsController {
         orderNumber,
         orderType,
         targetId: projectId || eventId || experienceId || undefined,
-        userId: req.user?.id || "guest",
+        userId: req.user.id,
         payerEmail: req.user?.email,
         payerPhone: normalizeHaitianPhone(phoneNumber) || undefined,
         amountUsd: conversion.amountUsd,
@@ -326,7 +370,9 @@ export class PaymentsController {
           previous_references: previousRefs,
           previous_order_ids: [],
           projectId: projectId || undefined,
-          description: description || `HBS Summit Order ${orderNumber}`,
+          projectName: donatedProjectName || undefined,
+          donationUsd: orderType === "PROJECT_DONATION" ? conversion.amountUsd : undefined,
+          description: resolvedDescription,
           isUssd: gatewayResult.isUssd,
           ussdInstructions: gatewayResult.ussdInstructions,
         },

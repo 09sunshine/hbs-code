@@ -1522,10 +1522,12 @@ export class AdminController {
           .select({
             id: paymentOrders.id,
             referenceId: paymentOrders.referenceId,
+            orderType: paymentOrders.orderType,
             amount: paymentOrders.amount,
             currency: paymentOrders.currency,
             status: paymentOrders.status,
             provider: paymentOrders.provider,
+            metadata: paymentOrders.metadata,
             customerName: users.name,
             customerEmail: users.email,
             createdAt: paymentOrders.createdAt,

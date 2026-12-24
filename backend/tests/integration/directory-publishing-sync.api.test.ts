@@ -383,6 +383,7 @@ describe("Public Directories, Mandatory Photos, Manual Admin Add, Hide/Publish &
     // Authoritative server-side payment pricing ignores tampered client amount ($1)
     const intentRes = await request(app)
       .post("/api/v1/payments/create-intent")
+      .set("Authorization", `Bearer ${adminToken}`)
       .send({
         orderType: "PITCH_SUBMISSION",
         projectId,

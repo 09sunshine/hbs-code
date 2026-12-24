@@ -1,9 +1,22 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import request from "supertest";
 import { app } from "../../src/app.js";
 import { CurrencyService } from "../../src/services/currency.service.js";
 
+let testUserToken = "";
+
 describe("Payment Security & Live Currency Conversion", () => {
+  beforeAll(async () => {
+    const res = await request(app)
+      .post("/api/v1/auth/sign-up/email")
+      .send({
+        name: "PaySec Test User",
+        email: `paysec_${Date.now()}@test.com`,
+        password: "Password123!",
+        role: "VISITOR",
+      });
+    testUserToken = res.body?.data?.token || "";
+  });
   it("CurrencyService should fetch live USD to HTG rate and convert correctly", async () => {
     const rateData = await CurrencyService.getUsdToHtgRate();
     expect(rateData).toHaveProperty("rate");
@@ -31,10 +44,18 @@ describe("Payment Security & Live Currency Conversion", () => {
     expect(duration).toBeLessThan(300); // Cached sub-300ms performance
   });
 
+  it("POST /api/v1/payments/create-intent rejects unauthenticated requests with 401", async () => {
+    const res = await request(app)
+      .post("/api/v1/payments/create-intent")
+      .send({ orderType: "GENERAL", amount: 25, currency: "USD", paymentMethod: "moncash" });
+    expect(res.status).toBe(401);
+  });
+
   it("POST /api/v1/payments/create-intent should prevent client-side price tampering", async () => {
     // Attempting to buy booth C-01 (worth $850) with tampered client amount of $1.00
     const res = await request(app)
       .post("/api/v1/payments/create-intent")
+      .set("Authorization", `Bearer ${testUserToken}`)
       .send({
         orderType: "BOOTH",
         boothNumber: "C-01",
@@ -71,6 +92,7 @@ describe("Payment Security & Live Currency Conversion", () => {
 
     const firstRes = await request(app)
       .post("/api/v1/payments/create-intent")
+      .set("Authorization", `Bearer ${testUserToken}`)
       .set("Idempotency-Key", testKey)
       .send(payload);
 
@@ -80,6 +102,7 @@ describe("Payment Security & Live Currency Conversion", () => {
     // Second request with same idempotency key
     const secondRes = await request(app)
       .post("/api/v1/payments/create-intent")
+      .set("Authorization", `Bearer ${testUserToken}`)
       .set("Idempotency-Key", testKey)
       .send(payload);
 

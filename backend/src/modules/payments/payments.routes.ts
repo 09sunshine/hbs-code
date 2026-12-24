@@ -23,7 +23,7 @@ paymentsRouter.get("/exchange-rate", PaymentsController.getExchangeRate);
 paymentsRouter.post(
   "/create-intent",
   paymentLimiter,
-  optionalAuthenticate,
+  authenticate,
   validate({ body: createPaymentIntentSchema }),
   PaymentsController.createIntent,
 );
@@ -31,7 +31,7 @@ paymentsRouter.post(
 paymentsRouter.post(
   "/retry",
   paymentLimiter,
-  optionalAuthenticate,
+  authenticate,
   validate({ body: retryPaymentSchema }),
   PaymentsController.retryPayment,
 );

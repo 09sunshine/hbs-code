@@ -4843,9 +4843,22 @@ function DashboardPlaceholder({
                 </tr>
               </thead>
               <tbody>
-                {items.map((p: any) => (
+                {items.map((p: any) => {
+                  let metaDesc = "";
+                  try {
+                    const parsedMeta = typeof p.metadata === "string" ? JSON.parse(p.metadata) : p.metadata;
+                    metaDesc = parsedMeta?.description || parsedMeta?.projectName || "";
+                  } catch {}
+                  return (
                   <tr key={p.id || p.referenceId} style={{ borderBottom: "1px solid #f5f5f5" }}>
-                    <td style={{ padding: 12 }}><b>{p.referenceId || p.id}</b></td>
+                    <td style={{ padding: 12 }}>
+                      <b>{p.referenceId || p.id}</b>
+                      {(p.orderType === "PROJECT_DONATION" || metaDesc) && (
+                        <div style={{ fontSize: 11.5, color: "var(--crimson)", fontWeight: 600, marginTop: 2 }}>
+                          {metaDesc || p.orderType}
+                        </div>
+                      )}
+                    </td>
                     <td style={{ padding: 12 }}>{p.customerName || "Customer"}<br /><small style={{ color: "#777" }}>{p.customerEmail}</small></td>
                     <td style={{ padding: 12, fontWeight: 700, color: "var(--midnight)" }}>
                       ${(Number(p.amount) / 100 || 0).toFixed(2)}
@@ -4879,7 +4892,8 @@ function DashboardPlaceholder({
                       {p.createdAt ? new Date(p.createdAt).toLocaleDateString() : "Recent"}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
