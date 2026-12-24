@@ -459,8 +459,8 @@ function Header() {
   const links = [
     ["/", "Home"],
     ["/about", "About"],
-    ["/volunteers", "Volunteers"],
     ["/events", "Events"],
+    ["/volunteers", "Volunteers"],
     ["/exhibitors", "Exhibitors"],
     ["/speakers", "Speakers"],
     ["/partners", "Partners"],
@@ -648,8 +648,8 @@ function Header() {
               {[
                 ["/", "Home"],
                 ["/about", "About"],
-                ["/volunteers", "Volunteers"],
                 ["/events", "Events"],
+                ["/volunteers", "Volunteers"],
                 ["/exhibitors", "Exhibitors"],
                 ["/speakers", "Speakers"],
                 ["/partners", "Partners"],

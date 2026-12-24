@@ -1270,6 +1270,7 @@ export function EventProgramVenueModal({
                 {/* Add / Edit Session Form */}
                 <form
                   onSubmit={handleSaveSession}
+                  className="program-session-grid"
                   style={{
                     display: "grid",
                     gridTemplateColumns: "80px 110px 1fr 140px auto",

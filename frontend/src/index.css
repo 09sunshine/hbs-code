@@ -1485,6 +1485,7 @@ footer {
 }
 .dashboard {
   height: 100vh;
+  height: 100dvh;
   display: grid;
   grid-template-columns: 250px 1fr;
   background: #f4f1ec;
@@ -1493,12 +1494,21 @@ footer {
 .dashboard > aside {
   background: var(--midnight);
   color: #fff;
-  padding: 25px 17px;
+  padding: 20px 14px;
   display: flex;
   flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
 }
 .dash-brand {
-  padding: 0 8px 25px;
+  padding: 0 8px 18px;
+  flex-shrink: 0;
 }
 .dash-brand > button {
   display: none;
@@ -1507,11 +1517,19 @@ footer {
   font-size: 9px;
   letter-spacing: 0.16em;
   color: #7f91a1;
-  padding: 15px 12px;
+  padding: 10px 12px 12px;
+  flex-shrink: 0;
 }
 .dashboard aside nav {
   display: grid;
   gap: 4px;
+  align-content: start;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
 }
 .dashboard aside nav button {
   display: flex;
@@ -1559,7 +1577,9 @@ footer {
   color: #8593a0;
 }
 .dash-main {
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
 }
 .dash-main > header {
   height: 70px;
@@ -2042,6 +2062,19 @@ footer {
   }
   .dashboard > aside.open {
     transform: none;
+    box-shadow: 12px 0 40px rgba(0, 0, 0, 0.35);
+  }
+  .dash-main > header {
+    padding: 0 16px;
+    gap: 12px;
+  }
+  .dash-content {
+    padding: 20px 16px;
+  }
+  .dash-head {
+    flex-direction: column;
+    align-items: flex-start !important;
+    gap: 12px;
   }
   .dash-brand {
     display: flex;
@@ -2540,5 +2573,27 @@ textarea {
   .form-grid-2-1,
   .form-grid-1-2 {
     grid-template-columns: 1fr;
+  }
+  .program-session-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 520px) {
+  .metrics {
+    grid-template-columns: 1fr !important;
+  }
+  .dash-main > header > div {
+    max-width: 150px;
+  }
+}
+
+@media (min-width: 961px) and (max-width: 1180px) {
+  .desktop-nav {
+    gap: 14px;
+    font-size: 12px;
+  }
+  .site-header {
+    padding: 0 16px;
   }
 }
