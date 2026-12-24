@@ -401,7 +401,7 @@ export function VolunteerPage() {
           <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <ImageUploaderField
               label="Volunteer Photo"
-              hint="Upload your photo (PNG/JPG/WebP, max 2MB). Stored in Supabase and displayed when confirmed."
+              hint="Recommended: 800×1000 px (4:5 portrait) or 800×800 px with your face in the upper third (PNG/JPG/WebP, max 2MB)."
               value={formData.photoUrl}
               onChange={(url) => setFormData({ ...formData, photoUrl: url })}
               purpose="volunteer-photo"

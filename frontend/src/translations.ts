@@ -3628,4 +3628,9 @@ export const copy: Record<string, { fr: string; ht: string }> = {
   Staff: { fr: "Personnel", ht: "Pèsonèl" },
   "Visible on About": { fr: "Visible sur À propos", ht: "Vizib sou Konsènan" },
   Hidden: { fr: "Masqué", ht: "Kache" },
+  "Confirmed Projects": { fr: "Projets confirmés", ht: "Pwojè konfime yo" },
+  "Recommended: 800×1000 px (4:5 portrait) or 800×800 px with your face in the upper third (PNG/JPG/WebP, max 2MB).": {
+    fr: "Recommandé : 800×1000 px (portrait 4:5) ou 800×800 px avec le visage dans le tiers supérieur (PNG/JPG/WebP, max 2 Mo).",
+    ht: "Rekòmande : 800×1000 px (pòtrè 4:5) oswa 800×800 px ak figi ou nan tèt foto a (PNG/JPG/WebP, maksimòm 2MB).",
+  },
 };

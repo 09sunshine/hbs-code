@@ -1,16 +1,25 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { CheckCircle2, ArrowRight, ShieldCheck, AlertCircle, DollarSign } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
+import { CheckCircle2, ArrowRight, ShieldCheck, AlertCircle, DollarSign, Lightbulb, MapPin, Search } from "lucide-react";
 import { ApiService } from "../services/api.service";
 import { getCurrentLanguage, translate } from "../i18n";
 import { ImageUploaderField, usePublicDirectorySync } from "../components/ImageUploaderField";
 import { PaymentMethodHint } from "../components/PaymentMethodHint";
 
 export function PitchPage() {
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState<"directory" | "apply">(() =>
+    location.pathname.includes("/pitch") || location.pathname.includes("/submit") ? "apply" : "directory",
+  );
   const [pitchFeeUsd, setPitchFeeUsd] = useState<number>(10);
   const [submittedProject, setSubmittedProject] = useState<any | null>(null);
   const [paymentCompleted, setPaymentCompleted] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  const [projects, setProjects] = useState<any[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [industryFilter, setIndustryFilter] = useState("All sectors");
 
   // Payment Checkout State
   const [paymentMethod, setPaymentMethod] = useState("moncash");
@@ -55,11 +64,46 @@ export function PitchPage() {
     } catch {}
   }, []);
 
+  const loadProjects = useCallback(async (force = false) => {
+    try {
+      const res: any = await ApiService.getPublicProjects(force);
+      if (Array.isArray(res)) setProjects(res);
+    } catch {
+    } finally {
+      setProjectsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setActiveTab(location.pathname.includes("/pitch") || location.pathname.includes("/submit") ? "apply" : "directory");
+  }, [location.pathname]);
+
   useEffect(() => {
     loadPitchFee(true);
-  }, [loadPitchFee]);
+    loadProjects(false);
+  }, [loadPitchFee, loadProjects]);
 
-  usePublicDirectorySync(() => loadPitchFee(true));
+  usePublicDirectorySync(() => {
+    loadPitchFee(true);
+    loadProjects(true);
+  });
+
+  const industries = Array.from(new Set(projects.map((p) => p.industry).filter(Boolean))).sort();
+
+  const filteredProjects = projects.filter((p) => {
+    const matchesSector =
+      industryFilter === "All sectors" ||
+      String(p.industry || "").toLowerCase() === industryFilter.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      String(p.projectName || "").toLowerCase().includes(q) ||
+      String(p.founderName || "").toLowerCase().includes(q) ||
+      String(p.companyName || "").toLowerCase().includes(q) ||
+      String(p.industry || "").toLowerCase().includes(q) ||
+      String(p.city || "").toLowerCase().includes(q);
+    return matchesSector && matchesQuery;
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -166,32 +210,213 @@ export function PitchPage() {
           HBS connects ambitious Haitian startups and growing SMEs with accredited angel investors, venture capital funds, and diaspora syndicates. Selected founders pitch live on the main stage during the National Roadshow.
         </p>
 
-        {/* Live Admin-Configured Pitch Fee Banner */}
-        <div
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 8,
-            marginTop: 20,
-            background: "#faf8f5",
-            border: "1px solid #e6dfd3",
-            padding: "8px 18px",
-            borderRadius: 24,
-            fontSize: 13.5,
-            color: "var(--midnight)",
-            fontWeight: 600,
-          }}
-        >
-          <DollarSign size={16} style={{ color: "var(--crimson)" }} />
-          {pitchFeeUsd > 0 ? (
-            <span>Pitch Submission Fee: ${pitchFeeUsd} USD</span>
-          ) : (
-            <span>Pitch Submission Fee: Free / Waived</span>
-          )}
+        {/* Tab Toggle matching Speakers & Volunteers */}
+        <div style={{ display: "inline-flex", flexWrap: "wrap", justifyContent: "center", gap: 4, background: "#f0ede6", padding: 4, borderRadius: 24, marginTop: 24 }}>
+          <button
+            type="button"
+            onClick={() => setActiveTab("directory")}
+            style={{
+              padding: "9px 24px",
+              borderRadius: 20,
+              fontSize: 13,
+              fontWeight: 600,
+              border: "none",
+              background: activeTab === "directory" ? "#fff" : "transparent",
+              color: activeTab === "directory" ? "var(--midnight)" : "#666",
+              cursor: "pointer",
+              boxShadow: activeTab === "directory" ? "0 2px 8px rgba(0,0,0,0.08)" : "none",
+            }}
+          >
+            Confirmed Projects
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("apply")}
+            style={{
+              padding: "9px 24px",
+              borderRadius: 20,
+              fontSize: 13,
+              fontWeight: 600,
+              border: "none",
+              background: activeTab === "apply" ? "var(--crimson)" : "transparent",
+              color: activeTab === "apply" ? "#fff" : "#666",
+              cursor: "pointer",
+            }}
+          >
+            Pitch Your Project
+          </button>
         </div>
+
+        {/* Live Admin-Configured Pitch Fee Banner (visible on Apply tab) */}
+        {activeTab === "apply" && (
+          <div>
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                marginTop: 18,
+                background: "#faf8f5",
+                border: "1px solid #e6dfd3",
+                padding: "8px 18px",
+                borderRadius: 24,
+                fontSize: 13.5,
+                color: "var(--midnight)",
+                fontWeight: 600,
+              }}
+            >
+              <DollarSign size={16} style={{ color: "var(--crimson)" }} />
+              {pitchFeeUsd > 0 ? (
+                <span>Pitch Submission Fee: ${pitchFeeUsd} USD</span>
+              ) : (
+                <span>Pitch Submission Fee: Free / Waived</span>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
-      {submittedProject && paymentCompleted ? (
+      {activeTab === "directory" ? (
+        <>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", marginBottom: 28 }}>
+            <div className="search" style={{ flex: "1 1 260px", maxWidth: 420, background: "#fff", borderRadius: 10 }}>
+              <Search size={17} />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search projects by name, founder, or city..."
+                aria-label="Search projects"
+              />
+            </div>
+            <select
+              value={industryFilter}
+              onChange={(e) => setIndustryFilter(e.target.value)}
+              style={{ padding: "10px 14px", borderRadius: 8, border: "1px solid #d7dce3", minWidth: 180, background: "#fff" }}
+            >
+              <option value="All sectors">All sectors</option>
+              {industries.map((ind) => (
+                <option key={ind} value={ind}>{ind}</option>
+              ))}
+            </select>
+          </div>
+
+          {projectsLoading && projects.length === 0 ? (
+            <div style={{ textAlign: "center", padding: "50px 0", color: "#666" }}>
+              Loading confirmed pitching projects…
+            </div>
+          ) : filteredProjects.length === 0 ? (
+            <div style={{ textAlign: "center", padding: "56px 20px", background: "#faf8f5", borderRadius: 16, border: "1px solid #eae5db" }}>
+              <Lightbulb size={38} style={{ color: "var(--crimson)", margin: "0 auto 12px" }} />
+              <h3 style={{ margin: "0 0 8px", color: "var(--midnight)" }}>No confirmed pitching projects published yet</h3>
+              <p style={{ color: "#666", fontSize: 14, maxWidth: 480, margin: "0 auto 18px" }}>
+                Projects approved and published by the HBS evaluation committee will appear here automatically.
+              </p>
+              <button type="button" className="button small outline" onClick={() => setActiveTab("apply")}>
+                Submit a Project Pitch
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 24 }}>
+              {filteredProjects.map((p) => (
+                <Link
+                  key={p.id}
+                  to={`/projects/${p.id}`}
+                  style={{
+                    background: "#fff",
+                    border: "1px solid #eae5db",
+                    borderRadius: 16,
+                    overflow: "hidden",
+                    display: "flex",
+                    flexDirection: "column",
+                    color: "inherit",
+                  }}
+                >
+                  <div
+                    style={{
+                      height: 220,
+                      background: "#ffffff",
+                      borderBottom: "1px solid #f0ebe1",
+                      position: "relative",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: 18,
+                    }}
+                  >
+                    {p.imageUrl ? (
+                      <img
+                        src={p.imageUrl}
+                        alt={p.projectName}
+                        loading="lazy"
+                        style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: 72,
+                          height: 72,
+                          borderRadius: 16,
+                          background: "#faf8f5",
+                          border: "1px solid #eae5db",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Lightbulb size={32} color="var(--crimson)" />
+                      </div>
+                    )}
+                    <span
+                      style={{
+                        position: "absolute",
+                        left: 12,
+                        bottom: 12,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        background: "#f8f5ef",
+                        border: "1px solid #eae5db",
+                        padding: "5px 10px",
+                        borderRadius: 999,
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: "var(--midnight)",
+                      }}
+                    >
+                      <ShieldCheck size={13} color="#137333" /> {String(p.status || "approved").toUpperCase()}
+                    </span>
+                  </div>
+
+                  <div style={{ padding: 20, flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
+                    <small style={{ color: "var(--crimson)", fontWeight: 700, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em" }}>
+                      {p.industry} · {String(p.developmentStage || "mvp").replace(/_/g, " ")}
+                    </small>
+                    <h3 style={{ margin: 0, fontSize: 21, color: "var(--midnight)" }}>{p.projectName}</h3>
+                    <div style={{ fontSize: 13, color: "#555" }}>
+                      Founder: <b>{p.founderName}</b>
+                      {p.companyName && p.companyName !== p.projectName ? ` · ${p.companyName}` : ""}
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "#666" }}>
+                      <MapPin size={14} color="var(--crimson)" />
+                      <span>{p.city || "Port-au-Prince"}, Haiti</span>
+                      <span style={{ marginLeft: "auto", fontWeight: 700, color: "var(--midnight)" }}>
+                        Ask: ${Number(p.investmentRequestedUsd || 0).toLocaleString()}
+                      </span>
+                    </div>
+                    <p style={{ margin: "4px 0 8px", fontSize: 13, color: "#555", lineHeight: 1.55, flex: 1 }}>
+                      {p.businessDescription}
+                    </p>
+                    <b style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--crimson)" }}>
+                      View project details <ArrowRight size={15} />
+                    </b>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </>
+      ) : submittedProject && paymentCompleted ? (
         <div style={{ maxWidth: 580, margin: "40px auto", textAlign: "center", background: "#fff", padding: 40, borderRadius: 16, border: "1px solid #eae5db" }}>
           <CheckCircle2 size={56} style={{ color: "var(--crimson)", margin: "0 auto 16px" }} />
           <h2 style={{ fontSize: 24, margin: "0 0 10px", color: "var(--midnight)" }}>Project Submitted for Investment Review</h2>

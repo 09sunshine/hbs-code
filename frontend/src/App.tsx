@@ -47,7 +47,6 @@ import { PartnersPage } from "./pages/PartnersPage";
 import { SponsorsPage } from "./pages/SponsorsPage";
 import { VolunteerPage } from "./pages/VolunteerPage";
 import { PitchPage } from "./pages/PitchPage";
-import { ProjectsDirectoryPage } from "./pages/ProjectsDirectoryPage";
 import { ProjectDetailPage } from "./pages/ProjectDetailPage";
 import { ExperiencesPage } from "./pages/ExperiencesPage";
 import { CommunityPage } from "./pages/CommunityPage";
@@ -461,6 +460,7 @@ function Header() {
     ["/about", "About"],
     ["/events", "Events"],
     ["/volunteers", "Volunteers"],
+    ["/projects", "Projects"],
     ["/exhibitors", "Exhibitors"],
     ["/speakers", "Speakers"],
     ["/partners", "Partners"],
@@ -469,10 +469,7 @@ function Header() {
 
   const moreLinks = [
     ["/roadshow", "Roadshow"],
-    ["/projects", "Pitching Projects"],
     ["/sponsors", "Sponsor HBS"],
-    ["/pitch", "Pitch Your Business"],
-    ["/volunteer", "Volunteer at HBS"],
     ["/community", "Community & Youth"],
     ["/contact", "Contact & Support"],
   ];
@@ -650,15 +647,13 @@ function Header() {
                 ["/about", "About"],
                 ["/events", "Events"],
                 ["/volunteers", "Volunteers"],
+                ["/projects", "Projects"],
                 ["/exhibitors", "Exhibitors"],
                 ["/speakers", "Speakers"],
                 ["/partners", "Partners"],
                 ["/experiences", "VIP & Experiences"],
                 ["/roadshow", "10-City Roadshow"],
-                ["/projects", "Pitching Projects"],
                 ["/sponsors", "Sponsor HBS"],
-                ["/pitch", "Pitch Your Business"],
-                ["/volunteer", "Volunteer at HBS"],
                 ["/community", "Community & Youth"],
                 ["/stories", "Stories"],
                 ["/contact", "Contact & Support"],
@@ -7548,7 +7543,7 @@ function AppRoutes() {
           element={
             <>
               <Header />
-              <ProjectsDirectoryPage />
+              <PitchPage />
               <Footer />
             </>
           }
