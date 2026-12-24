@@ -68,6 +68,11 @@ adminRouter.put("/projects/:id/score", AdminController.updateProjectScore);
 adminRouter.put("/projects/:id", AdminController.updateProject);
 adminRouter.delete("/projects/:id", AdminController.deleteProject);
 
+adminRouter.get("/staff", AdminController.listStaff);
+adminRouter.post("/staff", AdminController.createStaff);
+adminRouter.put("/staff/:id", AdminController.updateStaff);
+adminRouter.delete("/staff/:id", AdminController.deleteStaff);
+
 adminRouter.get("/settings/pitch-fee", AdminController.getPitchFeeSetting);
 adminRouter.put("/settings/pitch-fee", AdminController.updatePitchFeeSetting);
 

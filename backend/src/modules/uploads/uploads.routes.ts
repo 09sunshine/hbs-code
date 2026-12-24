@@ -16,6 +16,8 @@ const ALLOWED_FOLDERS = new Set([
   "exhibitor-logos",
   "sponsor-logos",
   "volunteer-photos",
+  "project-images",
+  "staff-photos",
 ]);
 const ALLOWED_PURPOSES: Record<string, string> = {
   "speaker-headshot": "speaker-headshots",
@@ -23,6 +25,8 @@ const ALLOWED_PURPOSES: Record<string, string> = {
   "sponsor-logo": "sponsor-logos",
   "exhibitor-logo": "exhibitor-logos",
   "volunteer-photo": "volunteer-photos",
+  "project-image": "project-images",
+  "staff-photo": "staff-photos",
 };
 
 function parseValidatedImagePayload(body: any, maxBytes: number) {

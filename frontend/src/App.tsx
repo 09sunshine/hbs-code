@@ -47,6 +47,9 @@ import { PartnersPage } from "./pages/PartnersPage";
 import { SponsorsPage } from "./pages/SponsorsPage";
 import { VolunteerPage } from "./pages/VolunteerPage";
 import { PitchPage } from "./pages/PitchPage";
+import { VolunteersDirectoryPage } from "./pages/VolunteersDirectoryPage";
+import { ProjectsDirectoryPage } from "./pages/ProjectsDirectoryPage";
+import { ProjectDetailPage } from "./pages/ProjectDetailPage";
 import { ExperiencesPage } from "./pages/ExperiencesPage";
 import { CommunityPage } from "./pages/CommunityPage";
 import {
@@ -466,6 +469,8 @@ function Header() {
   ];
 
   const moreLinks = [
+    ["/volunteers", "Confirmed Volunteers"],
+    ["/projects", "Pitching Projects"],
     ["/sponsors", "Sponsor HBS"],
     ["/pitch", "Pitch Your Business"],
     ["/volunteer", "Volunteer at HBS"],
@@ -652,6 +657,8 @@ function Header() {
                 ["/sponsors", "Sponsor HBS"],
                 ["/pitch", "Pitch Your Business"],
                 ["/experiences", "VIP & Experiences"],
+                ["/volunteers", "Confirmed Volunteers"],
+                ["/projects", "Pitching Projects"],
                 ["/volunteer", "Volunteer at HBS"],
                 ["/community", "Community & Youth"],
                 ["/stories", "Stories"],
@@ -760,6 +767,8 @@ function Footer() {
           <Link to="/sponsors">Sponsor HBS</Link>
           <Link to="/partners">Partner with us</Link>
           <Link to="/pitch">Pitch your business</Link>
+          <Link to="/volunteers">Confirmed Volunteers</Link>
+          <Link to="/projects">Pitching Projects</Link>
           <Link to="/volunteer">Volunteer at HBS</Link>
           <Link to="/community">Community & Youth</Link>
           <Link to="/contact">Contact & support</Link>
@@ -2369,11 +2378,118 @@ function SimplePage({ type }: { type: "about" | "stories" | "contact" | "gallery
               <img src={photos.artisan} alt="" loading="lazy" decoding="async" />
               <img src={photos.network} alt="" loading="lazy" decoding="async" />
             </div>
+            {type === "about" && <AboutStaffSection />}
           </>
         )}
       </section>
       {type !== "contact" && <FinalCTA />}
     </main>
+  );
+}
+
+function AboutStaffSection() {
+  const [staff, setStaff] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadStaff = useCallback((force = false) => {
+    ApiService.getPublicStaff(force)
+      .then((res: any) => {
+        if (Array.isArray(res)) setStaff(res);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    loadStaff(false);
+  }, [loadStaff]);
+
+  usePublicDirectorySync(() => loadStaff(true));
+
+  return (
+    <div style={{ marginTop: 64, paddingTop: 48, borderTop: "1px solid var(--border)" }}>
+      <Eyebrow>Our team & staff</Eyebrow>
+      <h2 style={{ marginBottom: 10 }}>The people driving HBS forward.</h2>
+      <p className="lead" style={{ marginBottom: 28 }}>
+        Reach out directly to our leadership, operations, and regional coordination staff.
+      </p>
+      {loading && staff.length === 0 ? (
+        <p style={{ color: "#666" }}>Loading HBS staff directory…</p>
+      ) : staff.length === 0 ? (
+        <div style={{ padding: "24px", background: "#faf8f5", borderRadius: 12, border: "1px solid #eae5db", color: "#666", fontSize: 14 }}>
+          HBS staff profiles added from the Admin Panel will appear here automatically.
+        </div>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 22 }}>
+          {staff.map((m) => (
+            <article
+              key={m.id}
+              style={{
+                background: "#fff",
+                border: "1px solid #eae5db",
+                borderRadius: 14,
+                overflow: "hidden",
+                display: "flex",
+                flexDirection: "column",
+              }}
+            >
+              <div
+                style={{
+                  height: 220,
+                  background: "#f8f5ef",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  overflow: "hidden",
+                }}
+              >
+                {m.photoUrl ? (
+                  <img
+                    src={m.photoUrl}
+                    alt={m.fullName}
+                    loading="lazy"
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: 78,
+                      height: 78,
+                      borderRadius: "50%",
+                      background: "var(--midnight)",
+                      color: "#fff",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 26,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {String(m.fullName || "S").slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+              </div>
+              <div style={{ padding: 18, display: "flex", flexDirection: "column", gap: 6, flex: 1 }}>
+                <small style={{ color: "var(--crimson)", fontWeight: 700, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em" }}>
+                  {m.roleTitle}{m.department ? ` · ${m.department}` : ""}
+                </small>
+                <h3 style={{ margin: 0, fontSize: 19, color: "var(--midnight)" }}>{m.fullName}</h3>
+                {m.bio && <p style={{ margin: "4px 0 6px", fontSize: 13, color: "#555", lineHeight: 1.5 }}>{m.bio}</p>}
+                <div style={{ marginTop: "auto", paddingTop: 10, borderTop: "1px solid #f0ebe1", fontSize: 12.5, color: "#444", display: "grid", gap: 4 }}>
+                  <div><b>Phone:</b> {m.phone}</div>
+                  <div>
+                    <b>Email:</b>{" "}
+                    <a href={`mailto:${m.email}`} style={{ color: "var(--crimson)", fontWeight: 600 }}>
+                      {m.email}
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -3072,6 +3188,7 @@ const dashItems = {
     ["Sponsors", Award],
     ["Volunteers", HeartHandshake],
     ["Projects", Lightbulb],
+    ["Staff", Users],
     ["Visitors", Users],
     ["Tickets", Ticket],
     ["Payments", CreditCard],
@@ -4006,6 +4123,7 @@ function DashboardPlaceholder({
         else if (title === "Sponsors") loader = ApiService.getAdminSponsors();
         else if (title === "Volunteers") loader = ApiService.getAdminVolunteers();
         else if (title === "Projects") loader = ApiService.getAdminProjects();
+        else if (title === "Staff") loader = ApiService.getAdminStaff();
         if (loader) {
           loader.then((res: any) => {
             if (Array.isArray(res)) {
@@ -4080,6 +4198,8 @@ function DashboardPlaceholder({
           res = await ApiService.getAdminVolunteers();
         } else if (title === "Projects" && role === "admin") {
           res = await ApiService.getAdminProjects();
+        } else if (title === "Staff" && role === "admin") {
+          res = await ApiService.getAdminStaff();
         } else if (title === "Audit logs" && role === "admin") {
           res = await ApiService.getAdminAuditLogs();
         } else if (title === "My applications" && role === "visitor") {
@@ -5792,10 +5912,15 @@ function DashboardPlaceholder({
                   const st = String(v.status || "submitted").toLowerCase();
                   return (
                     <tr key={v.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
-                      <td style={{ padding: 12 }}>
-                        <b>{v.fullName}</b>
-                        <br />
-                        <small style={{ color: "#777" }}>{v.email} · {v.phone}</small>
+                      <td style={{ padding: 12, display: "flex", alignItems: "center", gap: 10 }}>
+                        {v.photoUrl && (
+                          <img src={v.photoUrl} alt={v.fullName} style={{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover", border: "1px solid #e7ded2", flexShrink: 0 }} />
+                        )}
+                        <div>
+                          <b>{v.fullName}</b>
+                          <br />
+                          <small style={{ color: "#777" }}>{v.email} · {v.phone}</small>
+                        </div>
                       </td>
                       <td style={{ padding: 12 }}>
                         <span style={{ fontWeight: 600, color: "var(--crimson)" }}>
@@ -5825,10 +5950,19 @@ function DashboardPlaceholder({
                       <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                         {st !== "approved" && (
                           <button
-                            onClick={() => handleUpdateVolunteer(v, { status: "APPROVED" }, "Volunteer accepted for summit duty.")}
+                            onClick={() => handleUpdateVolunteer(v, { status: "APPROVED", isPublished: true }, "Volunteer accepted and published.")}
                             style={{ background: "#137333", color: "#fff", border: "none", padding: "4px 8px", borderRadius: 6, fontSize: 12, cursor: "pointer", fontWeight: 600 }}
                           >
                             Approve
+                          </button>
+                        )}
+                        {st === "approved" && (
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateVolunteer(v, { isPublished: !v.isPublished }, !v.isPublished ? "Volunteer published to public page." : "Volunteer hidden from public page.")}
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, background: v.isPublished ? "#fff7e6" : "#e6f4ea", color: v.isPublished ? "#9a6700" : "#137333", border: "1px solid #e6dbb8", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                          >
+                            {v.isPublished ? <><EyeOff size={12} /> Hide</> : <><Eye size={12} /> Publish</>}
                           </button>
                         )}
                         {st !== "rejected" && (
@@ -6036,10 +6170,15 @@ function DashboardPlaceholder({
                   const effectiveScore = p.score ?? p.evaluationScore;
                   return (
                     <tr key={p.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
-                      <td style={{ padding: 12 }}>
-                        <b>{p.projectName || p.projectTitle}</b>
-                        <br />
-                        <small style={{ color: "#777" }}>{p.founderName} · {p.founderEmail || p.contactEmail}</small>
+                      <td style={{ padding: 12, display: "flex", alignItems: "center", gap: 10 }}>
+                        {p.imageUrl && (
+                          <img src={p.imageUrl} alt={p.projectName || p.projectTitle} style={{ width: 42, height: 32, borderRadius: 6, objectFit: "contain", background: "#fff", border: "1px solid #e7ded2", padding: 2, flexShrink: 0 }} />
+                        )}
+                        <div>
+                          <b>{p.projectName || p.projectTitle}</b>
+                          <br />
+                          <small style={{ color: "#777" }}>{p.founderName} · {p.founderEmail || p.contactEmail}</small>
+                        </div>
                       </td>
                       <td style={{ padding: 12 }}>
                         {p.industry || p.sector}
@@ -6109,6 +6248,28 @@ function DashboardPlaceholder({
                             Reject
                           </button>
                         )}
+                        {["accepted", "approved", "shortlisted"].includes(st) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmAction({
+                                title: p.isPublished ? "Hide Project from Public Page?" : "Publish Project on Website?",
+                                message: `${p.isPublished ? "Hide" : "Publish"} "${p.projectName || p.projectTitle}" on the public Pitching Projects page?`,
+                                detail: "Updates Supabase immediately and synchronizes the public Projects directory.",
+                                confirmLabel: p.isPublished ? "Hide Project" : "Publish Project",
+                                run: async () => {
+                                  const nextPub = !p.isPublished;
+                                  await ApiService.updateAdminProject(p.id, { isPublished: nextPub });
+                                  setItems((prev) => prev.map((x) => (x.id === p.id ? { ...x, isPublished: nextPub } : x)));
+                                  notify(nextPub ? "Project published to website." : "Project hidden from website.");
+                                },
+                              })
+                            }
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, background: p.isPublished ? "#fff7e6" : "#e6f4ea", color: p.isPublished ? "#9a6700" : "#137333", border: "1px solid #e6dbb8", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                          >
+                            {p.isPublished ? <><EyeOff size={12} /> Hide</> : <><Eye size={12} /> Publish</>}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setEditingEntity({ type: "project", mode: "edit", record: p })}
@@ -6135,6 +6296,163 @@ function DashboardPlaceholder({
             <Lightbulb size={42} style={{ color: "#888", margin: "0 auto 12px" }} />
             <h4 style={{ margin: "0 0 6px", fontSize: 17 }}>No Project Submissions Yet</h4>
             <p style={{ color: "#666", fontSize: 13 }}>Entrepreneur pitch applications will appear here for evaluation.</p>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Admin Staff Management (synced to About page)
+  if (title === "Staff" && role === "admin") {
+    if (loading && items.length === 0) {
+      return <SkeletonTable columns={5} rows={5} />;
+    }
+
+    const handleDeleteStaff = (m: any) => {
+      setConfirmAction({
+        title: "Delete Staff Member Permanently?",
+        message: `Remove "${m.fullName}" (${m.roleTitle}) from HBS Staff?`,
+        detail: "This permanently deletes the staff record from Supabase and removes them from the public About page.",
+        danger: true,
+        confirmLabel: "Delete Permanently",
+        run: async () => {
+          try {
+            await ApiService.deleteAdminStaff(m.id);
+            setItems((prev) => prev.filter((x) => x.id !== m.id));
+            notify("Staff member removed.");
+          } catch (err: any) {
+            notify(err.message || "Failed to delete staff member.", "error");
+          }
+        },
+      });
+    };
+
+    const handleToggleStaffVisibility = (m: any) => {
+      const nextPub = !m.isPublished;
+      setConfirmAction({
+        title: nextPub ? "Publish Staff Member on About Page?" : "Hide Staff Member from About Page?",
+        message: `${nextPub ? "Show" : "Hide"} "${m.fullName}" on the public About page?`,
+        detail: "Updates Supabase and refreshes the public About page immediately.",
+        confirmLabel: nextPub ? "Publish Staff" : "Hide Staff",
+        run: async () => {
+          try {
+            await ApiService.updateAdminStaff(m.id, { isPublished: nextPub });
+            setItems((prev) => prev.map((x) => (x.id === m.id ? { ...x, isPublished: nextPub } : x)));
+            notify(nextPub ? "Staff member published on About page." : "Staff member hidden.");
+          } catch (err: any) {
+            notify(err.message || "Failed to update visibility.", "error");
+          }
+        },
+      });
+    };
+
+    return (
+      <div style={{ background: "#fff", borderRadius: 14, padding: 22, border: "1px solid #eae5db" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: 18, color: "var(--midnight)" }}>HBS Staff & Team Directory</h3>
+            <small style={{ color: "#666" }}>Workers added here are automatically displayed in the Staff section on the About page.</small>
+          </div>
+          <button
+            type="button"
+            className="button small"
+            onClick={() =>
+              setEditingEntity({
+                type: "staff",
+                mode: "create",
+                record: { isPublished: true, orderIndex: items.length },
+              })
+            }
+          >
+            <Plus size={14} /> Add Staff Member
+          </button>
+        </div>
+
+        {items.length > 0 ? (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse", textAlign: "left" }}>
+              <thead>
+                <tr style={{ borderBottom: "2px solid #f0ede6", fontSize: 12, color: "#666", textTransform: "uppercase" }}>
+                  <th style={{ padding: "10px 12px" }}>Staff Member</th>
+                  <th style={{ padding: "10px 12px" }}>Role & Department</th>
+                  <th style={{ padding: "10px 12px" }}>Contact</th>
+                  <th style={{ padding: "10px 12px" }}>Visibility</th>
+                  <th style={{ padding: "10px 12px" }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((m: any) => (
+                  <tr key={m.id} style={{ borderBottom: "1px solid #f5f5f5" }}>
+                    <td style={{ padding: 12, display: "flex", alignItems: "center", gap: 10 }}>
+                      {m.photoUrl ? (
+                        <img src={m.photoUrl} alt={m.fullName} style={{ width: 40, height: 40, borderRadius: "50%", objectFit: "cover", border: "1px solid #e7ded2" }} />
+                      ) : (
+                        <div style={{ width: 40, height: 40, borderRadius: "50%", background: "var(--midnight)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700 }}>
+                          {String(m.fullName || "S").slice(0, 1).toUpperCase()}
+                        </div>
+                      )}
+                      <b>{m.fullName}</b>
+                    </td>
+                    <td style={{ padding: 12 }}>
+                      <b style={{ color: "var(--crimson)" }}>{m.roleTitle}</b>
+                      {m.department && (
+                        <>
+                          <br />
+                          <small style={{ color: "#666" }}>{m.department}</small>
+                        </>
+                      )}
+                    </td>
+                    <td style={{ padding: 12 }}>
+                      <div>{m.phone}</div>
+                      <small style={{ color: "#666" }}>{m.email}</small>
+                    </td>
+                    <td style={{ padding: 12 }}>
+                      <span
+                        style={{
+                          background: m.isPublished ? "#e6f4ea" : "#f3f5f8",
+                          color: m.isPublished ? "#137333" : "#666",
+                          padding: "3px 8px",
+                          borderRadius: 4,
+                          fontSize: 12,
+                          fontWeight: 600,
+                        }}
+                      >
+                        {m.isPublished ? "Visible on About" : "Hidden"}
+                      </span>
+                    </td>
+                    <td style={{ padding: 12, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStaffVisibility(m)}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4, background: m.isPublished ? "#fff7e6" : "#e6f4ea", color: m.isPublished ? "#9a6700" : "#137333", border: "1px solid #e6dbb8", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                      >
+                        {m.isPublished ? <><EyeOff size={12} /> Hide</> : <><Eye size={12} /> Publish</>}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingEntity({ type: "staff", mode: "edit", record: m })}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f3f5f8", color: "var(--midnight)", border: "1px solid #d7dce3", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                      >
+                        <Pencil size={12} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteStaff(m)}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fce8e6", color: "#c5221f", border: "1px solid #fad2cf", padding: "4px 9px", borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                      >
+                        <Trash2 size={12} /> Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div style={{ textAlign: "center", padding: "48px 20px" }}>
+            <Users size={42} style={{ color: "#888", margin: "0 auto 12px" }} />
+            <h4 style={{ margin: "0 0 6px", fontSize: 17 }}>No Staff Members Added Yet</h4>
+            <p style={{ color: "#666", fontSize: 13 }}>Click "Add Staff Member" to publish your team on the About page.</p>
           </div>
         )}
       </div>
@@ -7207,11 +7525,41 @@ function AppRoutes() {
           }
         />
         <Route
+          path="/volunteers"
+          element={
+            <>
+              <Header />
+              <VolunteersDirectoryPage />
+              <Footer />
+            </>
+          }
+        />
+        <Route
           path="/volunteer"
           element={
             <>
               <Header />
               <VolunteerPage />
+              <Footer />
+            </>
+          }
+        />
+        <Route
+          path="/projects"
+          element={
+            <>
+              <Header />
+              <ProjectsDirectoryPage />
+              <Footer />
+            </>
+          }
+        />
+        <Route
+          path="/projects/:id"
+          element={
+            <>
+              <Header />
+              <ProjectDetailPage />
               <Footer />
             </>
           }

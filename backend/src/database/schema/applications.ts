@@ -161,7 +161,9 @@ export const projectSubmissions = pgTable("project_submissions", {
   businessPlanUrl: text("business_plan_url"),
   financialProjectionsUrl: text("financial_projections_url"),
   videoUrl: text("video_url"),
+  imageUrl: text("image_url"),
   status: text("status").default("submitted").notNull(), // submitted, under_review, scored, shortlisted, approved, rejected
+  isPublished: boolean("is_published").default(false).notNull(),
   score: integer("score"), // 0 - 100
   evaluatorNotes: text("evaluator_notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -227,3 +229,21 @@ export const platformSettings = pgTable("platform_settings", {
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+export const staffMembers = pgTable("staff_members", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  fullName: text("full_name").notNull(),
+  roleTitle: text("role_title").notNull(),
+  department: text("department"),
+  email: text("email").notNull(),
+  phone: text("phone").notNull(),
+  photoUrl: text("photo_url"),
+  bio: text("bio"),
+  orderIndex: integer("order_index").default(0).notNull(),
+  isPublished: boolean("is_published").default(true).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("staff_published_idx").on(table.isPublished),
+  index("staff_order_idx").on(table.orderIndex),
+]);

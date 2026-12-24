@@ -74,7 +74,7 @@ export function ImageUploaderField({
   hint?: string;
   value?: string;
   onChange: (url: string) => void;
-  purpose?: "speaker-headshot" | "partner-logo" | "sponsor-logo" | "exhibitor-logo" | "volunteer-photo";
+  purpose?: "speaker-headshot" | "partner-logo" | "sponsor-logo" | "exhibitor-logo" | "volunteer-photo" | "project-image" | "staff-photo";
   adminFolder?: string;
   required?: boolean;
   shape?: "logo" | "portrait";

@@ -11,7 +11,8 @@ export type AdminEntityType =
   | "partner"
   | "sponsor"
   | "volunteer"
-  | "project";
+  | "project"
+  | "staff";
 
 const ROLE_CODES = [
   "VISITOR",
@@ -75,6 +76,7 @@ export function AdminEntityEditor({
     sponsor: "Sponsor Profile",
     volunteer: "Volunteer Member",
     project: "Project Submission",
+    staff: "HBS Staff Member",
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -195,6 +197,21 @@ export function AdminEntityEditor({
         updated = isCreate
           ? await ApiService.createAdminVolunteer(payload)
           : await ApiService.editAdminVolunteer(record.id, payload);
+      } else if (entityType === "staff") {
+        const payload = {
+          fullName: form.fullName,
+          roleTitle: form.roleTitle,
+          department: form.department,
+          email: form.email,
+          phone: form.phone,
+          photoUrl: form.photoUrl,
+          bio: form.bio,
+          orderIndex: form.orderIndex !== undefined ? Number(form.orderIndex) : 0,
+          isPublished: form.isPublished !== undefined ? Boolean(form.isPublished) : true,
+        };
+        updated = isCreate
+          ? await ApiService.createAdminStaff(payload)
+          : await ApiService.updateAdminStaff(record.id, payload);
       } else {
         const payload = {
           projectName: form.projectName,
@@ -213,6 +230,8 @@ export function AdminEntityEditor({
           proposedSolution: form.proposedSolution,
           targetMarket: form.targetMarket,
           revenueModel: form.revenueModel,
+          imageUrl: form.imageUrl,
+          isPublished: form.isPublished !== undefined ? Boolean(form.isPublished) : undefined,
           submissionFeeUsd: form.submissionFeeUsd !== undefined ? Number(form.submissionFeeUsd) : undefined,
           paymentStatus: form.paymentStatus || "pending",
           score: form.score !== "" && form.score !== null && form.score !== undefined ? Number(form.score) : undefined,
@@ -725,11 +744,26 @@ export function AdminEntityEditor({
                   <label style={LABEL_STYLE}>Admin Notes</label>
                   <textarea rows={2} style={INPUT_STYLE} value={form.adminNotes || ""} onChange={(e) => setForm({ ...form, adminNotes: e.target.value })} />
                 </div>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.isPublished)}
+                    onChange={(e) => setForm({ ...form, isPublished: e.target.checked })}
+                  />
+                  Publish on Public Volunteers Page
+                </label>
               </>
             )}
 
             {entityType === "project" && (
               <>
+                <ImageUploaderField
+                  label="Project Logo / Cover Image"
+                  value={form.imageUrl || ""}
+                  onChange={(url) => setForm({ ...form, imageUrl: url })}
+                  adminFolder="project-images"
+                  shape="logo"
+                />
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <div>
                     <label style={LABEL_STYLE}>Project Name</label>
@@ -839,6 +873,68 @@ export function AdminEntityEditor({
                   <label style={LABEL_STYLE}>Evaluator Notes</label>
                   <textarea rows={2} style={INPUT_STYLE} value={form.evaluatorNotes || ""} onChange={(e) => setForm({ ...form, evaluatorNotes: e.target.value })} />
                 </div>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.isPublished)}
+                    onChange={(e) => setForm({ ...form, isPublished: e.target.checked })}
+                  />
+                  Publish on Public Pitching Projects Page
+                </label>
+              </>
+            )}
+
+            {entityType === "staff" && (
+              <>
+                <ImageUploaderField
+                  label="Staff Portrait Photo"
+                  value={form.photoUrl || ""}
+                  onChange={(url) => setForm({ ...form, photoUrl: url })}
+                  adminFolder="staff-photos"
+                  shape="portrait"
+                />
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <div>
+                    <label style={LABEL_STYLE}>Full Name *</label>
+                    <input required style={INPUT_STYLE} value={form.fullName || ""} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
+                  </div>
+                  <div>
+                    <label style={LABEL_STYLE}>Position / Role Title *</label>
+                    <input required style={INPUT_STYLE} placeholder="e.g. Operations Director" value={form.roleTitle || ""} onChange={(e) => setForm({ ...form, roleTitle: e.target.value })} />
+                  </div>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <div>
+                    <label style={LABEL_STYLE}>Email Address *</label>
+                    <input type="email" required style={INPUT_STYLE} placeholder="staff@hbssummit.org" value={form.email || ""} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                  </div>
+                  <div>
+                    <label style={LABEL_STYLE}>Contact Phone *</label>
+                    <input required style={INPUT_STYLE} placeholder="+509 XXXX XXXX" value={form.phone || ""} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                  </div>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 120px", gap: 10 }}>
+                  <div>
+                    <label style={LABEL_STYLE}>Department / Unit</label>
+                    <input style={INPUT_STYLE} placeholder="e.g. Executive Team" value={form.department || ""} onChange={(e) => setForm({ ...form, department: e.target.value })} />
+                  </div>
+                  <div>
+                    <label style={LABEL_STYLE}>Display Order</label>
+                    <input type="number" style={INPUT_STYLE} value={form.orderIndex ?? 0} onChange={(e) => setForm({ ...form, orderIndex: Number(e.target.value) })} />
+                  </div>
+                </div>
+                <div>
+                  <label style={LABEL_STYLE}>Short Bio</label>
+                  <textarea rows={2} style={INPUT_STYLE} value={form.bio || ""} onChange={(e) => setForm({ ...form, bio: e.target.value })} />
+                </div>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={form.isPublished !== undefined ? Boolean(form.isPublished) : true}
+                    onChange={(e) => setForm({ ...form, isPublished: e.target.checked })}
+                  />
+                  Show on Public About Page (Staff Section)
+                </label>
               </>
             )}
 

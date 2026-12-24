@@ -1,7 +1,9 @@
 import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import { HeartHandshake, CheckCircle2, ArrowRight, ShieldCheck, Award, Users, Clock, Sparkles } from "lucide-react";
 import { ApiService } from "../services/api.service";
 import { getCurrentLanguage, translate } from "../i18n";
+import { ImageUploaderField } from "../components/ImageUploaderField";
 
 export function VolunteerPage() {
   const [submitted, setSubmitted] = useState(false);
@@ -20,6 +22,7 @@ export function VolunteerPage() {
     availability: "Available for both summit days (Full time)",
     motivation: "",
     cvUrl: "",
+    photoUrl: "",
   });
 
   const availableRoles = [
@@ -100,6 +103,11 @@ export function VolunteerPage() {
         <p style={{ maxWidth: 720, margin: "0 auto", fontSize: 17, color: "#666", lineHeight: 1.6 }}>
           Join the operational backbone of the Haitian Business Summit. Gain hands-on leadership experience, build relationships with top executives, and contribute to Haiti's most ambitious economic roadshow.
         </p>
+        <div style={{ marginTop: 18 }}>
+          <Link to="/volunteers" className="button small outline">
+            View Confirmed Volunteers <ArrowRight size={15} />
+          </Link>
+        </div>
       </div>
 
       {/* Volunteer Benefits Grid */}
@@ -160,6 +168,14 @@ export function VolunteerPage() {
           </div>
 
           <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            <ImageUploaderField
+              label="Volunteer Photo"
+              hint="Upload your photo (PNG/JPG/WebP, max 2MB). Stored in Supabase and displayed when confirmed."
+              value={formData.photoUrl}
+              onChange={(url) => setFormData({ ...formData, photoUrl: url })}
+              purpose="volunteer-photo"
+              shape="portrait"
+            />
             <div className="form-grid-2">
               <div>
                 <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Full Name</label>

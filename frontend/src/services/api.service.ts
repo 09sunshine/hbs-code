@@ -435,7 +435,7 @@ export const ApiService = {
 
   // Media Uploads
   async uploadApplicationMedia(payload: {
-    purpose: "speaker-headshot" | "partner-logo" | "sponsor-logo" | "exhibitor-logo" | "volunteer-photo";
+    purpose: "speaker-headshot" | "partner-logo" | "sponsor-logo" | "exhibitor-logo" | "volunteer-photo" | "project-image" | "staff-photo";
     base64Data: string;
     fileName: string;
     mimeType: string;
@@ -716,6 +716,54 @@ export const ApiService = {
 
   async deleteAdminProject(id: string) {
     const res = await apiRequest(`/admin/projects/${id}`, {
+      method: "DELETE",
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  // Public Confirmed Volunteers, Pitching Projects & Staff Directories
+  async getPublicVolunteers(forceRefresh = false) {
+    return apiRequest("/applications/volunteers", forceRefresh ? { cache: "no-store" } : {});
+  },
+
+  async getPublicProjects(forceRefresh = false) {
+    return apiRequest("/applications/projects", forceRefresh ? { cache: "no-store" } : {});
+  },
+
+  async getPublicProjectById(id: string) {
+    return apiRequest(`/applications/projects/${id}`);
+  },
+
+  async getPublicStaff(forceRefresh = false) {
+    return apiRequest("/applications/staff", forceRefresh ? { cache: "no-store" } : {});
+  },
+
+  // Admin Staff Management
+  async getAdminStaff() {
+    return apiRequest("/admin/staff");
+  },
+
+  async createAdminStaff(data: any) {
+    const res = await apiRequest("/admin/staff", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async updateAdminStaff(id: string, data: any) {
+    const res = await apiRequest(`/admin/staff/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+    invalidateApiCache();
+    return res;
+  },
+
+  async deleteAdminStaff(id: string) {
+    const res = await apiRequest(`/admin/staff/${id}`, {
       method: "DELETE",
     });
     invalidateApiCache();

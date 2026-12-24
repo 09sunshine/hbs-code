@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { CheckCircle2, ArrowRight, ShieldCheck, AlertCircle, DollarSign } from "lucide-react";
 import { ApiService } from "../services/api.service";
 import { getCurrentLanguage, translate } from "../i18n";
-import { usePublicDirectorySync } from "../components/ImageUploaderField";
+import { ImageUploaderField, usePublicDirectorySync } from "../components/ImageUploaderField";
 import { PaymentMethodHint } from "../components/PaymentMethodHint";
 
 export function PitchPage() {
@@ -42,6 +43,7 @@ export function PitchPage() {
     businessPlanUrl: "",
     financialProjectionsUrl: "",
     videoUrl: "",
+    imageUrl: "",
   });
 
   const loadPitchFee = useCallback(async (force = false) => {
@@ -393,6 +395,17 @@ export function PitchPage() {
                   style={{ width: "100%", padding: 11, borderRadius: 8, border: "1px solid #ccc", boxSizing: "border-box" }}
                 />
               </div>
+            </div>
+
+            <div>
+              <ImageUploaderField
+                label="Project Logo or Cover Image"
+                hint="Upload your project logo or product image (PNG/JPG/WebP, max 2MB). Stored in Supabase and displayed on the Projects showcase."
+                value={formData.imageUrl}
+                onChange={(url) => setFormData({ ...formData, imageUrl: url })}
+                purpose="project-image"
+                shape="logo"
+              />
             </div>
 
             <div>

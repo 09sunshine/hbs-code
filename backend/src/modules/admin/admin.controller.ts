@@ -20,6 +20,7 @@ import {
   sponsorshipPackages,
   volunteerApplications,
   projectSubmissions,
+  staffMembers,
   investorProfiles,
   vipExperiences,
   experienceBookings,
@@ -100,6 +101,7 @@ export class AdminController {
       redisClient.incr("cache:v:speakers"),
       redisClient.incr("cache:v:partners"),
       redisClient.incr("cache:v:sponsors"),
+      redisClient.incr("cache:v:public"),
       userId ? RolesService.invalidateUserAuthCache(userId) : Promise.resolve(),
     ]).catch(() => {});
   }
@@ -2765,6 +2767,8 @@ export class AdminController {
       }
 
       const nextStatus = b.status ? String(b.status).toLowerCase() : "approved";
+      const nextIsPublished = b.isPublished !== undefined ? Boolean(b.isPublished) : ["approved", "shortlisted"].includes(nextStatus);
+      const safeImageUrl = sanitizeMediaUrl(b.imageUrl, "Project image");
       const linkedUserId = await RolesService.findUserIdByUserOrEmail(undefined, founderEmail);
 
       const submissionFeeUsd =
@@ -2799,9 +2803,11 @@ export class AdminController {
           useOfFunds: String(b.useOfFunds || "Operations and growth").trim(),
           submissionFeeUsd,
           paymentStatus,
+          imageUrl: safeImageUrl,
           score: b.score !== undefined && b.score !== "" ? Number(b.score) : null,
           evaluatorNotes: b.evaluatorNotes || null,
           status: nextStatus,
+          isPublished: nextIsPublished,
         })
         .returning();
 
@@ -2835,13 +2841,22 @@ export class AdminController {
   static async updateProjectScore(req: Request, res: Response, next: NextFunction) {
     try {
       const id = String(req.params.id);
-      const { score, evaluationScore, status, evaluatorNotes, feedbackNotes } = req.body;
+      const { score, evaluationScore, status, evaluatorNotes, feedbackNotes, isPublished } = req.body;
       const isConnected = await checkDatabaseConnection();
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
       const hasExplicitScore = score !== undefined || evaluationScore !== undefined;
       const finalScore = score !== undefined ? Number(score) : (evaluationScore !== undefined ? Number(evaluationScore) : undefined);
       const finalNotes = evaluatorNotes || feedbackNotes;
+      const nextSt = status ? status.toLowerCase() : undefined;
+      const nextPublished =
+        isPublished !== undefined
+          ? Boolean(isPublished)
+          : nextSt && ["approved", "shortlisted"].includes(nextSt)
+            ? true
+            : nextSt === "rejected"
+              ? false
+              : undefined;
 
       let targetRecord: any;
       if (isConnected && isUuid) {
@@ -2850,7 +2865,8 @@ export class AdminController {
             .update(projectSubmissions)
             .set({
               ...(hasExplicitScore && Number.isFinite(finalScore) ? { score: finalScore } : {}),
-              status: status ? status.toLowerCase() : undefined,
+              status: nextSt,
+              ...(nextPublished !== undefined ? { isPublished: nextPublished } : {}),
               evaluatorNotes: finalNotes !== undefined ? finalNotes : undefined,
               updatedAt: new Date(),
             })
@@ -2932,6 +2948,15 @@ export class AdminController {
           ? Math.max(0, Math.round(Number(b.submissionFeeUsd)))
           : cur.submissionFeeUsd;
       const nextPaymentStatus = b.paymentStatus !== undefined ? String(b.paymentStatus).toLowerCase() : cur.paymentStatus;
+      const nextImageUrl = b.imageUrl !== undefined ? sanitizeMediaUrl(b.imageUrl, "Project image") : cur.imageUrl;
+      const nextIsPublished =
+        b.isPublished !== undefined
+          ? Boolean(b.isPublished)
+          : ["approved", "shortlisted"].includes(nextStatus)
+            ? cur.isPublished || b.status !== undefined
+            : nextStatus === "rejected"
+              ? false
+              : cur.isPublished;
       const [updated] = await db
         .update(projectSubmissions)
         .set({
@@ -2953,6 +2978,8 @@ export class AdminController {
           revenueModel: b.revenueModel !== undefined ? String(b.revenueModel).trim() : cur.revenueModel,
           submissionFeeUsd: nextFee,
           paymentStatus: nextPaymentStatus,
+          imageUrl: nextImageUrl,
+          isPublished: nextIsPublished,
           score: nextScore !== null && !Number.isNaN(nextScore) ? nextScore : cur.score,
           status: nextStatus,
           evaluatorNotes: b.evaluatorNotes !== undefined ? b.evaluatorNotes : cur.evaluatorNotes,
@@ -3753,6 +3780,157 @@ export class AdminController {
         .orderBy(desc(roleAuditLogs.createdAt))
         .limit(100);
       return sendSuccess(res, logs);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  // ==========================================
+  // STAFF / WORKER MANAGEMENT (ABOUT PAGE SYNC)
+  // ==========================================
+  static async listStaff(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) return sendSuccess(res, []);
+
+      const rows = await db
+        .select()
+        .from(staffMembers)
+        .orderBy(staffMembers.orderIndex, desc(staffMembers.createdAt));
+      return sendSuccess(res, rows);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async createStaff(req: Request, res: Response, next: NextFunction) {
+    try {
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const b = req.body || {};
+      const fullName = sanitizeText(b.fullName, 140);
+      const roleTitle = sanitizeText(b.roleTitle, 140);
+      const email = String(b.email || "").trim().toLowerCase();
+      const phone = sanitizeText(b.phone, 40);
+      if (!fullName || !roleTitle || !email || !phone) {
+        throw AppError.badRequest("Full name, role title, email, and contact phone are required.");
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw AppError.badRequest("Valid email address is required.");
+      }
+
+      const safePhotoUrl = sanitizeMediaUrl(b.photoUrl, "Staff photo");
+      const [created] = await db
+        .insert(staffMembers)
+        .values({
+          fullName,
+          roleTitle,
+          department: b.department ? sanitizeText(b.department, 120) : null,
+          email,
+          phone,
+          photoUrl: safePhotoUrl,
+          bio: b.bio ? sanitizeText(b.bio, 1000) : null,
+          orderIndex: Number.isFinite(Number(b.orderIndex)) ? Number(b.orderIndex) : 0,
+          isPublished: b.isPublished !== undefined ? Boolean(b.isPublished) : true,
+        })
+        .returning();
+
+      await db
+        .insert(auditLogs)
+        .values({
+          userId: req.user?.id || null,
+          action: "STAFF_CREATED",
+          entity: "staff_members",
+          entityId: created.id,
+          details: JSON.stringify({ fullName, roleTitle, email }),
+        })
+        .catch(() => {});
+
+      await AdminController.bumpPlatformCaches(req.user?.id);
+      return sendSuccess(res, created, "Staff member added and published.", 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updateStaff(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid staff UUID is required.");
+
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const existing = await db.select().from(staffMembers).where(eq(staffMembers.id, id)).limit(1);
+      if (existing.length === 0) throw AppError.notFound("Staff member not found.");
+      const cur = existing[0];
+
+      const b = req.body || {};
+      const nextEmail = b.email !== undefined ? String(b.email).trim().toLowerCase() : cur.email;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+        throw AppError.badRequest("Valid email address is required.");
+      }
+
+      const [updated] = await db
+        .update(staffMembers)
+        .set({
+          fullName: b.fullName !== undefined ? sanitizeText(b.fullName, 140) || cur.fullName : cur.fullName,
+          roleTitle: b.roleTitle !== undefined ? sanitizeText(b.roleTitle, 140) || cur.roleTitle : cur.roleTitle,
+          department: b.department !== undefined ? (b.department ? sanitizeText(b.department, 120) : null) : cur.department,
+          email: nextEmail,
+          phone: b.phone !== undefined ? sanitizeText(b.phone, 40) || cur.phone : cur.phone,
+          photoUrl: b.photoUrl !== undefined ? sanitizeMediaUrl(b.photoUrl, "Staff photo") : cur.photoUrl,
+          bio: b.bio !== undefined ? (b.bio ? sanitizeText(b.bio, 1000) : null) : cur.bio,
+          orderIndex: b.orderIndex !== undefined && Number.isFinite(Number(b.orderIndex)) ? Number(b.orderIndex) : cur.orderIndex,
+          isPublished: b.isPublished !== undefined ? Boolean(b.isPublished) : cur.isPublished,
+          updatedAt: new Date(),
+        })
+        .where(eq(staffMembers.id, id))
+        .returning();
+
+      await db
+        .insert(auditLogs)
+        .values({
+          userId: req.user?.id || null,
+          action: "STAFF_UPDATED",
+          entity: "staff_members",
+          entityId: id,
+          details: JSON.stringify({ fullName: updated.fullName, isPublished: updated.isPublished }),
+        })
+        .catch(() => {});
+
+      await AdminController.bumpPlatformCaches(req.user?.id);
+      return sendSuccess(res, updated, "Staff member updated.");
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deleteStaff(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = String(req.params.id || "").trim();
+      if (!AdminController.isUuid(id)) throw AppError.badRequest("Valid staff UUID is required.");
+
+      const isConnected = await checkDatabaseConnection();
+      if (!isConnected) throw new AppError("Database connection unavailable.", 503, "DB_UNAVAILABLE");
+
+      const [deleted] = await db.delete(staffMembers).where(eq(staffMembers.id, id)).returning();
+      if (!deleted) throw AppError.notFound("Staff member not found.");
+
+      await db
+        .insert(auditLogs)
+        .values({
+          userId: req.user?.id || null,
+          action: "STAFF_DELETED",
+          entity: "staff_members",
+          entityId: id,
+          details: JSON.stringify({ fullName: deleted.fullName }),
+        })
+        .catch(() => {});
+
+      await AdminController.bumpPlatformCaches(req.user?.id);
+      return sendSuccess(res, { deleted: true, id }, "Staff member deleted.");
     } catch (err) {
       next(err);
     }

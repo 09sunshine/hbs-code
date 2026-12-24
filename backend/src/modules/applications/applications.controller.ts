@@ -7,6 +7,7 @@ import {
   sponsorshipApplications,
   volunteerApplications,
   projectSubmissions,
+  staffMembers,
   investorProfiles,
   youthApplications,
   communitySubmissions,
@@ -534,11 +535,13 @@ export class ApplicationsController {
         availability = "Full summit",
         motivation = "Contributing to economic empowerment in Haiti",
         cvUrl,
+        photoUrl,
       } = req.body;
 
       const vCityRes = cityOfResidence || city || "Port-au-Prince";
       const vCityPref = preferredCity || city || vCityRes;
       const vSkills = skills || preferredTrack || "General Operations";
+      const safePhotoUrl = sanitizeMediaUrl(photoUrl, "Volunteer photo");
 
       if (!fullName || !email || !phone) {
         throw AppError.badRequest("All volunteer required fields must be filled.");
@@ -564,8 +567,10 @@ export class ApplicationsController {
             availability,
             motivation,
             cvUrl,
+            photoUrl: safePhotoUrl,
             status: "submitted",
             attendanceStatus: "registered",
+            isPublished: false,
           })
           .returning();
         record = inserted;
@@ -585,8 +590,10 @@ export class ApplicationsController {
           availability,
           motivation,
           cvUrl,
+          photoUrl: safePhotoUrl,
           status: "submitted",
           attendanceStatus: "registered",
+          isPublished: false,
           createdAt: new Date(),
         };
       }
@@ -687,6 +694,7 @@ export class ApplicationsController {
         businessPlanUrl,
         financialProjectionsUrl,
         videoUrl,
+        imageUrl,
       } = req.body;
 
       const pName = projectName || projectTitle;
@@ -696,6 +704,7 @@ export class ApplicationsController {
       const pCity = city || targetCity || "Port-au-Prince";
       const pDesc = businessDescription || pitchSummary || "Innovative venture in Haiti";
       const pInvestment = Number(investmentRequestedUsd || fundingGoalUsd || 10000);
+      const safeImageUrl = sanitizeMediaUrl(imageUrl, "Project cover image");
 
       if (!pName || !founderName || !pEmail) {
         throw AppError.badRequest("All mandatory pitch and investment proposal fields are required.");
@@ -737,7 +746,9 @@ export class ApplicationsController {
               businessPlanUrl,
               financialProjectionsUrl,
               videoUrl,
+              imageUrl: safeImageUrl,
               status: "submitted",
+              isPublished: false,
             })
             .returning();
           record = inserted;
@@ -774,7 +785,9 @@ export class ApplicationsController {
           businessPlanUrl,
           financialProjectionsUrl,
           videoUrl,
+          imageUrl: safeImageUrl,
           status: "submitted",
+          isPublished: false,
           createdAt: new Date(),
         };
       }
@@ -950,6 +963,209 @@ export class ApplicationsController {
 
       const memList = Array.from(memoryProjectsStore.values()).filter((p) => p.status === "approved" || p.status === "shortlisted");
       return sendSuccess(res, memList);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Public confirmed Volunteers directory (Redis cached, sub-50ms)
+   */
+  static async getApprovedVolunteers(_req: Request, res: Response, next: NextFunction) {
+    try {
+      res.setHeader("Cache-Control", "no-store, max-age=0");
+      const cacheVersion = (await redisClient.get("cache:v:public")) || "1";
+      const cacheKey = `public:volunteers:v${cacheVersion}`;
+      const cached = await redisClient.get(cacheKey);
+      if (cached) return sendSuccess(res, JSON.parse(cached));
+
+      const isConnected = await checkDatabaseConnection();
+      if (isConnected) {
+        const list = await db
+          .select({
+            id: volunteerApplications.id,
+            fullName: volunteerApplications.fullName,
+            city: volunteerApplications.preferredCity,
+            assignedCity: volunteerApplications.assignedCity,
+            assignedRole: volunteerApplications.assignedRole,
+            skills: volunteerApplications.skills,
+            experience: volunteerApplications.experience,
+            languages: volunteerApplications.languages,
+            availability: volunteerApplications.availability,
+            motivation: volunteerApplications.motivation,
+            photoUrl: volunteerApplications.photoUrl,
+            createdAt: volunteerApplications.createdAt,
+          })
+          .from(volunteerApplications)
+          .where(and(eq(volunteerApplications.status, "approved"), eq(volunteerApplications.isPublished, true)))
+          .orderBy(desc(volunteerApplications.createdAt));
+
+        await redisClient.set(cacheKey, JSON.stringify(list), "EX", 60);
+        return sendSuccess(res, list);
+      }
+
+      const mem = Array.from(memoryVolunteersStore.values()).filter(
+        (v) => String(v.status || "").toLowerCase() === "approved" && v.isPublished !== false,
+      );
+      return sendSuccess(res, mem);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Public confirmed Pitching Projects directory (Redis cached, sub-50ms)
+   */
+  static async getApprovedProjects(_req: Request, res: Response, next: NextFunction) {
+    try {
+      res.setHeader("Cache-Control", "no-store, max-age=0");
+      const cacheVersion = (await redisClient.get("cache:v:public")) || "1";
+      const cacheKey = `public:projects:v${cacheVersion}`;
+      const cached = await redisClient.get(cacheKey);
+      if (cached) return sendSuccess(res, JSON.parse(cached));
+
+      const isConnected = await checkDatabaseConnection();
+      if (isConnected) {
+        const list = await db
+          .select({
+            id: projectSubmissions.id,
+            projectName: projectSubmissions.projectName,
+            founderName: projectSubmissions.founderName,
+            companyName: projectSubmissions.companyName,
+            industry: projectSubmissions.industry,
+            city: projectSubmissions.city,
+            businessDescription: projectSubmissions.businessDescription,
+            developmentStage: projectSubmissions.developmentStage,
+            investmentRequestedUsd: projectSubmissions.investmentRequestedUsd,
+            financingPreference: projectSubmissions.financingPreference,
+            imageUrl: projectSubmissions.imageUrl,
+            status: projectSubmissions.status,
+            createdAt: projectSubmissions.createdAt,
+          })
+          .from(projectSubmissions)
+          .where(
+            and(
+              inArray(projectSubmissions.status, ["approved", "shortlisted"]),
+              eq(projectSubmissions.isPublished, true),
+            ),
+          )
+          .orderBy(desc(projectSubmissions.createdAt));
+
+        await redisClient.set(cacheKey, JSON.stringify(list), "EX", 60);
+        return sendSuccess(res, list);
+      }
+
+      const mem = Array.from(memoryProjectsStore.values()).filter(
+        (p) => ["approved", "shortlisted"].includes(String(p.status || "").toLowerCase()) && p.isPublished !== false,
+      );
+      return sendSuccess(res, mem);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Public Pitching Project detail by UUID (Redis cached, sub-50ms)
+   */
+  static async getApprovedProjectById(req: Request, res: Response, next: NextFunction) {
+    try {
+      res.setHeader("Cache-Control", "no-store, max-age=0");
+      const id = String(req.params.id || "").trim();
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+      const cacheVersion = (await redisClient.get("cache:v:public")) || "1";
+      const cacheKey = `public:project:v${cacheVersion}:${id}`;
+      const cached = await redisClient.get(cacheKey);
+      if (cached) return sendSuccess(res, JSON.parse(cached));
+
+      const isConnected = await checkDatabaseConnection();
+      if (isConnected) {
+        if (!isUuid) throw AppError.notFound(`Project '${id}' not found.`);
+
+        const rows = await db
+          .select({
+            id: projectSubmissions.id,
+            projectName: projectSubmissions.projectName,
+            founderName: projectSubmissions.founderName,
+            companyName: projectSubmissions.companyName,
+            industry: projectSubmissions.industry,
+            city: projectSubmissions.city,
+            businessDescription: projectSubmissions.businessDescription,
+            problem: projectSubmissions.problem,
+            proposedSolution: projectSubmissions.proposedSolution,
+            targetMarket: projectSubmissions.targetMarket,
+            revenueModel: projectSubmissions.revenueModel,
+            developmentStage: projectSubmissions.developmentStage,
+            achievements: projectSubmissions.achievements,
+            teamSummary: projectSubmissions.teamSummary,
+            investmentRequestedUsd: projectSubmissions.investmentRequestedUsd,
+            useOfFunds: projectSubmissions.useOfFunds,
+            financingPreference: projectSubmissions.financingPreference,
+            imageUrl: projectSubmissions.imageUrl,
+            videoUrl: projectSubmissions.videoUrl,
+            status: projectSubmissions.status,
+            createdAt: projectSubmissions.createdAt,
+          })
+          .from(projectSubmissions)
+          .where(
+            and(
+              eq(projectSubmissions.id, id),
+              inArray(projectSubmissions.status, ["approved", "shortlisted"]),
+              eq(projectSubmissions.isPublished, true),
+            ),
+          )
+          .limit(1);
+
+        if (rows.length === 0) throw AppError.notFound(`Project '${id}' not found.`);
+
+        await redisClient.set(cacheKey, JSON.stringify(rows[0]), "EX", 60);
+        return sendSuccess(res, rows[0]);
+      }
+
+      const mem = memoryProjectsStore.get(id);
+      if (mem && ["approved", "shortlisted"].includes(String(mem.status || "").toLowerCase()) && mem.isPublished !== false) {
+        return sendSuccess(res, mem);
+      }
+      throw AppError.notFound(`Project '${id}' not found.`);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Public HBS Staff & Team directory for About page (Redis cached, sub-50ms)
+   */
+  static async getPublicStaff(_req: Request, res: Response, next: NextFunction) {
+    try {
+      res.setHeader("Cache-Control", "no-store, max-age=0");
+      const cacheVersion = (await redisClient.get("cache:v:public")) || "1";
+      const cacheKey = `public:staff:v${cacheVersion}`;
+      const cached = await redisClient.get(cacheKey);
+      if (cached) return sendSuccess(res, JSON.parse(cached));
+
+      const isConnected = await checkDatabaseConnection();
+      if (isConnected) {
+        const list = await db
+          .select({
+            id: staffMembers.id,
+            fullName: staffMembers.fullName,
+            roleTitle: staffMembers.roleTitle,
+            department: staffMembers.department,
+            email: staffMembers.email,
+            phone: staffMembers.phone,
+            photoUrl: staffMembers.photoUrl,
+            bio: staffMembers.bio,
+            orderIndex: staffMembers.orderIndex,
+          })
+          .from(staffMembers)
+          .where(eq(staffMembers.isPublished, true))
+          .orderBy(staffMembers.orderIndex, desc(staffMembers.createdAt));
+
+        await redisClient.set(cacheKey, JSON.stringify(list), "EX", 60);
+        return sendSuccess(res, list);
+      }
+
+      return sendSuccess(res, []);
     } catch (err) {
       next(err);
     }
