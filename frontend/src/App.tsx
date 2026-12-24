@@ -47,7 +47,6 @@ import { PartnersPage } from "./pages/PartnersPage";
 import { SponsorsPage } from "./pages/SponsorsPage";
 import { VolunteerPage } from "./pages/VolunteerPage";
 import { PitchPage } from "./pages/PitchPage";
-import { VolunteersDirectoryPage } from "./pages/VolunteersDirectoryPage";
 import { ProjectsDirectoryPage } from "./pages/ProjectsDirectoryPage";
 import { ProjectDetailPage } from "./pages/ProjectDetailPage";
 import { ExperiencesPage } from "./pages/ExperiencesPage";
@@ -460,7 +459,7 @@ function Header() {
   const links = [
     ["/", "Home"],
     ["/about", "About"],
-    ["/roadshow", "Roadshow"],
+    ["/volunteers", "Volunteers"],
     ["/events", "Events"],
     ["/exhibitors", "Exhibitors"],
     ["/speakers", "Speakers"],
@@ -469,7 +468,7 @@ function Header() {
   ];
 
   const moreLinks = [
-    ["/volunteers", "Confirmed Volunteers"],
+    ["/roadshow", "Roadshow"],
     ["/projects", "Pitching Projects"],
     ["/sponsors", "Sponsor HBS"],
     ["/pitch", "Pitch Your Business"],
@@ -649,16 +648,16 @@ function Header() {
               {[
                 ["/", "Home"],
                 ["/about", "About"],
-                ["/roadshow", "10-City Roadshow"],
+                ["/volunteers", "Volunteers"],
                 ["/events", "Events"],
                 ["/exhibitors", "Exhibitors"],
                 ["/speakers", "Speakers"],
                 ["/partners", "Partners"],
+                ["/experiences", "VIP & Experiences"],
+                ["/roadshow", "10-City Roadshow"],
+                ["/projects", "Pitching Projects"],
                 ["/sponsors", "Sponsor HBS"],
                 ["/pitch", "Pitch Your Business"],
-                ["/experiences", "VIP & Experiences"],
-                ["/volunteers", "Confirmed Volunteers"],
-                ["/projects", "Pitching Projects"],
                 ["/volunteer", "Volunteer at HBS"],
                 ["/community", "Community & Youth"],
                 ["/stories", "Stories"],
@@ -7529,7 +7528,7 @@ function AppRoutes() {
           element={
             <>
               <Header />
-              <VolunteersDirectoryPage />
+              <VolunteerPage />
               <Footer />
             </>
           }

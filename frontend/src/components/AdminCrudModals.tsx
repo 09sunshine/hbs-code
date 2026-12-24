@@ -188,6 +188,7 @@ export function AdminEntityEditor({
           assignedShift: form.assignedShift,
           availability: form.availability || "Full Summit",
           skills: form.skills || "Event operations",
+          biography: form.biography,
           photoUrl: form.photoUrl,
           isPublished: Boolean(form.isPublished),
           attendanceStatus: form.attendanceStatus || "registered",
@@ -512,6 +513,10 @@ export function AdminEntityEditor({
                   <input style={INPUT_STYLE} placeholder="https://linkedin.com/in/..." value={form.linkedinUrl || ""} onChange={(e) => setForm({ ...form, linkedinUrl: e.target.value })} />
                 </div>
                 <div>
+                  <label style={LABEL_STYLE}>Short Biography</label>
+                  <textarea rows={2} style={INPUT_STYLE} placeholder="Displayed on Confirmed Volunteers card..." value={form.biography || ""} onChange={(e) => setForm({ ...form, biography: e.target.value })} />
+                </div>
+                <div>
                   <label style={LABEL_STYLE}>Admin Notes</label>
                   <textarea rows={2} style={INPUT_STYLE} value={form.adminNotes || ""} onChange={(e) => setForm({ ...form, adminNotes: e.target.value })} />
                 </div>
@@ -596,6 +601,10 @@ export function AdminEntityEditor({
                   <textarea rows={2} style={INPUT_STYLE} value={form.partnershipObjectives || ""} onChange={(e) => setForm({ ...form, partnershipObjectives: e.target.value })} />
                 </div>
                 <div>
+                  <label style={LABEL_STYLE}>Short Biography</label>
+                  <textarea rows={2} style={INPUT_STYLE} placeholder="Displayed on Confirmed Volunteers card..." value={form.biography || ""} onChange={(e) => setForm({ ...form, biography: e.target.value })} />
+                </div>
+                <div>
                   <label style={LABEL_STYLE}>Admin Notes</label>
                   <textarea rows={2} style={INPUT_STYLE} value={form.adminNotes || ""} onChange={(e) => setForm({ ...form, adminNotes: e.target.value })} />
                 </div>
@@ -665,6 +674,10 @@ export function AdminEntityEditor({
                       <option value="rejected">Rejected</option>
                     </select>
                   </div>
+                </div>
+                <div>
+                  <label style={LABEL_STYLE}>Short Biography</label>
+                  <textarea rows={2} style={INPUT_STYLE} placeholder="Displayed on Confirmed Volunteers card..." value={form.biography || ""} onChange={(e) => setForm({ ...form, biography: e.target.value })} />
                 </div>
                 <div>
                   <label style={LABEL_STYLE}>Admin Notes</label>
@@ -739,6 +752,10 @@ export function AdminEntityEditor({
                       <option value="no_show">No Show</option>
                     </select>
                   </div>
+                </div>
+                <div>
+                  <label style={LABEL_STYLE}>Short Biography</label>
+                  <textarea rows={2} style={INPUT_STYLE} placeholder="Displayed on Confirmed Volunteers card..." value={form.biography || ""} onChange={(e) => setForm({ ...form, biography: e.target.value })} />
                 </div>
                 <div>
                   <label style={LABEL_STYLE}>Admin Notes</label>

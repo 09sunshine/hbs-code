@@ -3506,4 +3506,126 @@ export const copy: Record<string, { fr: string; ht: string }> = {
     fr: "Vous redirige vers PayPal pour finaliser votre paiement en USD.",
     ht: "Voye ou sou PayPal pou w fini peman ou an USD.",
   },
+  "HBS National Summit Volunteers.": {
+    fr: "Bénévoles nationaux du sommet HBS.",
+    ht: "Volontè Nasyonal Somè HBS yo.",
+  },
+  "Confirmed Volunteers": { fr: "Bénévoles confirmés", ht: "Volontè konfime yo" },
+  "Become a Volunteer": { fr: "Devenir bénévole", ht: "Vin yon volontè" },
+  "Search volunteers by name, role, or skills...": {
+    fr: "Rechercher des bénévoles par nom, rôle ou compétences...",
+    ht: "Chèche volontè pa non, wòl oswa konpetans...",
+  },
+  "Loading confirmed volunteers…": {
+    fr: "Chargement des bénévoles confirmés…",
+    ht: "Chajman volontè konfime yo…",
+  },
+  "No confirmed volunteers published yet": {
+    fr: "Aucun bénévole confirmé publié pour le moment",
+    ht: "Poko gen volontè konfime ki pibliye",
+  },
+  "Approved volunteers published from the HBS Admin panel will appear here automatically.": {
+    fr: "Les bénévoles approuvés et publiés depuis le panneau d'administration HBS apparaîtront ici automatiquement.",
+    ht: "Volontè ki apwouve epi pibliye nan panèl administrasyon HBS la ap parèt la a otomatikman.",
+  },
+  "Upload your photo (PNG/JPG/WebP, max 2MB). Stored in Supabase and displayed when confirmed.": {
+    fr: "Téléversez votre photo (PNG/JPG/WebP, max 2 Mo). Enregistrée sur Supabase et affichée après confirmation.",
+    ht: "Chaje foto ou (PNG/JPG/WebP, maksimòm 2MB). Li sove nan Supabase epi l ap parèt lè w konfime.",
+  },
+  "Tell attendees about your background, studies, or community leadership...": {
+    fr: "Présentez votre parcours, vos études ou votre engagement communautaire...",
+    ht: "Pale patisipan yo de eksperyans ou, etid ou oswa lidèchip kominotè ou...",
+  },
+  "Skills:": { fr: "Compétences :", ht: "Konpetans:" },
+  "Summit Operations": { fr: "Opérations du sommet", ht: "Operasyon somè a" },
+  "Pitching Projects": { fr: "Projets en compétition", ht: "Pwojè k ap prezante yo" },
+  "CONFIRMED PITCHING PROJECTS": {
+    fr: "PROJETS SÉLECTIONNÉS POUR LE PITCH",
+    ht: "PWOJÈ KONFIME POU PITCH YO",
+  },
+  "Ventures Pitching at HBS.": {
+    fr: "Entreprises en présentation à HBS.",
+    ht: "Antrepriz k ap fè pitch nan HBS.",
+  },
+  "Explore confirmed and shortlisted Haitian startups and enterprises selected to pitch at the Haitian Business Summit.": {
+    fr: "Découvrez les startups et entreprises haïtiennes confirmées et présélectionnées pour présenter leur projet au Haitian Business Summit.",
+    ht: "Dekouvri startup ak antrepriz ayisyen ki konfime epi chwazi pou prezante pwojè yo nan Haitian Business Summit.",
+  },
+  "Pitch Your Project": { fr: "Présenter votre projet", ht: "Prezante pwojè ou" },
+  "Search projects by name, founder, or city...": {
+    fr: "Rechercher un projet par nom, fondateur ou ville...",
+    ht: "Chèche pwojè pa non, fondatè oswa vil...",
+  },
+  "All sectors": { fr: "Tous les secteurs", ht: "Tout sektè yo" },
+  "Loading confirmed pitching projects…": {
+    fr: "Chargement des projets confirmés…",
+    ht: "Chajman pwojè konfime yo…",
+  },
+  "No confirmed pitching projects published yet": {
+    fr: "Aucun projet confirmé publié pour le moment",
+    ht: "Poko gen pwojè konfime ki pibliye",
+  },
+  "Projects approved and published by the HBS evaluation committee will appear here automatically.": {
+    fr: "Les projets approuvés et publiés par le comité d'évaluation HBS apparaîtront ici automatiquement.",
+    ht: "Pwojè komite evalyasyon HBS la apwouve epi pibliye yo ap parèt la a otomatikman.",
+  },
+  "Submit a Project Pitch": { fr: "Soumettre un projet", ht: "Soumèt yon pwojè" },
+  "View project details": { fr: "Voir les détails du projet", ht: "Wè detay pwojè a" },
+  "← Back to pitching projects": {
+    fr: "← Retour aux projets",
+    ht: "← Retounen nan pwojè yo",
+  },
+  "Loading project profile…": {
+    fr: "Chargement du profil du projet…",
+    ht: "Chajman pwofil pwojè a…",
+  },
+  "Project Not Found": { fr: "Projet introuvable", ht: "Pwojè a pa jwenn" },
+  "This pitching project profile is unavailable or has not been published yet.": {
+    fr: "Ce profil de projet n'est pas disponible ou n'a pas encore été publié.",
+    ht: "Pwofil pwojè sa a pa disponib oswa li poko pibliye.",
+  },
+  "Browse confirmed projects": {
+    fr: "Parcourir les projets confirmés",
+    ht: "Gade pwojè konfime yo",
+  },
+  "Capital Requested": { fr: "Capital demandé", ht: "Kapital yo mande" },
+  "Financing": { fr: "Financement", ht: "Finansman" },
+  "Watch Pitch Video": { fr: "Voir la vidéo du pitch", ht: "Gade videyo pitch la" },
+  "Target Market": { fr: "Marché cible", ht: "Mache sib la" },
+  "Revenue Model": { fr: "Modèle économique", ht: "Modèl revni" },
+  "Use of Funds": { fr: "Utilisation des fonds", ht: "Itilizasyon lajan an" },
+  "Traction & Team": { fr: "Traction et équipe", ht: "Rezilta ak ekip" },
+  "Project Logo or Cover Image": {
+    fr: "Logo ou image du projet",
+    ht: "Logo oswa imaj pwojè a",
+  },
+  "Upload your project logo or product image (PNG/JPG/WebP, max 2MB). Stored in Supabase and displayed on the Projects showcase.": {
+    fr: "Téléversez le logo ou l'image de votre projet (PNG/JPG/WebP, max 2 Mo). Enregistré sur Supabase et affiché sur la vitrine des projets.",
+    ht: "Chaje logo oswa imaj pwojè ou (PNG/JPG/WebP, maksimòm 2MB). Li sove nan Supabase epi l ap parèt sou paj pwojè yo.",
+  },
+  "Our team & staff": { fr: "Notre équipe et personnel", ht: "Ekip ak pèsonèl nou" },
+  "The people driving HBS forward.": {
+    fr: "Les personnes qui font avancer HBS.",
+    ht: "Moun k ap fè HBS avanse.",
+  },
+  "Reach out directly to our leadership, operations, and regional coordination staff.": {
+    fr: "Contactez directement notre équipe de direction, des opérations et de coordination régionale.",
+    ht: "Kontakte ekip direksyon, operasyon ak kòdinasyon rejyonal nou an dirèkteman.",
+  },
+  "Loading HBS staff directory…": {
+    fr: "Chargement de l'annuaire du personnel HBS…",
+    ht: "Chajman lis pèsonèl HBS la…",
+  },
+  "HBS staff profiles added from the Admin Panel will appear here automatically.": {
+    fr: "Les profils du personnel ajoutés depuis le panneau d'administration apparaîtront ici automatiquement.",
+    ht: "Pwofil pèsonèl ki ajoute nan panèl administrasyon an ap parèt la a otomatikman.",
+  },
+  "HBS Staff & Team Directory": {
+    fr: "Personnel et équipe HBS",
+    ht: "Pèsonèl ak ekip HBS",
+  },
+  "Add Staff Member": { fr: "Ajouter un membre", ht: "Ajoute yon manm pèsonèl" },
+  Staff: { fr: "Personnel", ht: "Pèsonèl" },
+  "Visible on About": { fr: "Visible sur À propos", ht: "Vizib sou Konsènan" },
+  Hidden: { fr: "Masqué", ht: "Kache" },
 };

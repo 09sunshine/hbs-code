@@ -534,6 +534,7 @@ export class ApplicationsController {
         preferredRoles,
         availability = "Full summit",
         motivation = "Contributing to economic empowerment in Haiti",
+        biography,
         cvUrl,
         photoUrl,
       } = req.body;
@@ -566,6 +567,7 @@ export class ApplicationsController {
             preferredRoles: Array.isArray(preferredRoles) ? preferredRoles : ["coordination"],
             availability,
             motivation,
+            biography: biography ? String(biography).trim() : null,
             cvUrl,
             photoUrl: safePhotoUrl,
             status: "submitted",
@@ -589,6 +591,7 @@ export class ApplicationsController {
           preferredRoles: Array.isArray(preferredRoles) ? preferredRoles : ["coordination"],
           availability,
           motivation,
+          biography: biography ? String(biography).trim() : null,
           cvUrl,
           photoUrl: safePhotoUrl,
           status: "submitted",
@@ -993,6 +996,7 @@ export class ApplicationsController {
             languages: volunteerApplications.languages,
             availability: volunteerApplications.availability,
             motivation: volunteerApplications.motivation,
+            biography: volunteerApplications.biography,
             photoUrl: volunteerApplications.photoUrl,
             createdAt: volunteerApplications.createdAt,
           })

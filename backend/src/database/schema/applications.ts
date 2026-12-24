@@ -115,6 +115,7 @@ export const volunteerApplications = pgTable("volunteer_applications", {
   preferredRoles: text("preferred_roles").array(), // coordination, reception, checkin, exhibitor_support, speaker_assistance, logistics, media, tech
   availability: text("availability").notNull(),
   motivation: text("motivation").notNull(),
+  biography: text("biography"),
   cvUrl: text("cv_url"),
   photoUrl: text("photo_url"),
   status: text("status").default("submitted").notNull(), // submitted, under_review, approved, rejected
