@@ -190,6 +190,7 @@ export function AdminEntityEditor({
           skills: form.skills || "Event operations",
           biography: form.biography,
           photoUrl: form.photoUrl,
+          orderIndex: form.orderIndex !== undefined && form.orderIndex !== "" ? Number(form.orderIndex) : 0,
           isPublished: Boolean(form.isPublished),
           attendanceStatus: form.attendanceStatus || "registered",
           status: form.status || (isCreate ? "approved" : undefined),
@@ -752,6 +753,20 @@ export function AdminEntityEditor({
                       <option value="no_show">No Show</option>
                     </select>
                   </div>
+                </div>
+                <div>
+                  <label style={LABEL_STYLE}>Card Display Order (Position)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    style={INPUT_STYLE}
+                    placeholder="0 = first card"
+                    value={form.orderIndex ?? 0}
+                    onChange={(e) => setForm({ ...form, orderIndex: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)) })}
+                  />
+                  <small style={{ color: "#666", fontSize: 11 }}>
+                    Lower numbers appear first on Confirmed Volunteers (0, 1, 2...)
+                  </small>
                 </div>
                 <div>
                   <label style={LABEL_STYLE}>Short Biography</label>

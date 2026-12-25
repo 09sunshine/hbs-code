@@ -5896,7 +5896,7 @@ function DashboardPlaceholder({
               setEditingEntity({
                 type: "volunteer",
                 mode: "create",
-                record: { preferredCity: "Cap-Haïtien", assignedRole: "coordination", attendanceStatus: "registered", status: "approved", isPublished: true },
+                record: { preferredCity: "Cap-Haïtien", assignedRole: "coordination", attendanceStatus: "registered", status: "approved", orderIndex: items.length, isPublished: true },
               })
             }
           >
@@ -5925,7 +5925,10 @@ function DashboardPlaceholder({
                           <img src={v.photoUrl} alt={v.fullName} style={{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover", border: "1px solid #e7ded2", flexShrink: 0 }} />
                         )}
                         <div>
-                          <b>{v.fullName}</b>
+                          <b>{v.fullName}</b>{" "}
+                          <span style={{ fontSize: 11, fontWeight: 700, color: "#666", background: "#f3f5f8", padding: "1px 6px", borderRadius: 4 }}>
+                            #{v.orderIndex ?? 0}
+                          </span>
                           <br />
                           <small style={{ color: "#777" }}>{v.email} · {v.phone}</small>
                         </div>

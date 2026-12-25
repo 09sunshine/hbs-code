@@ -998,11 +998,12 @@ export class ApplicationsController {
             motivation: volunteerApplications.motivation,
             biography: volunteerApplications.biography,
             photoUrl: volunteerApplications.photoUrl,
+            orderIndex: volunteerApplications.orderIndex,
             createdAt: volunteerApplications.createdAt,
           })
           .from(volunteerApplications)
           .where(and(eq(volunteerApplications.status, "approved"), eq(volunteerApplications.isPublished, true)))
-          .orderBy(desc(volunteerApplications.createdAt));
+          .orderBy(volunteerApplications.orderIndex, desc(volunteerApplications.createdAt));
 
         await redisClient.set(cacheKey, JSON.stringify(list), "EX", 60);
         return sendSuccess(res, list);

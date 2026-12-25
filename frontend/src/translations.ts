@@ -3651,4 +3651,12 @@ export const copy: Record<string, { fr: string; ht: string }> = {
   "Thank You for Your Donation!": { fr: "Merci pour votre don !", ht: "Mèsi pou don ou an!" },
   "Make Another Donation": { fr: "Faire un autre don", ht: "Fè yon lòt don" },
   "Verify Donation": { fr: "Vérifier le don", ht: "Verifye don an" },
+  "Card Display Order (Position)": {
+    fr: "Ordre d'affichage de la carte (Position)",
+    ht: "Pozisyon kat la (Lòd afichaj)",
+  },
+  "Lower numbers appear first on Confirmed Volunteers (0, 1, 2...)": {
+    fr: "Les plus petits numéros apparaissent en premier sur Bénévoles confirmés (0, 1, 2...)",
+    ht: "Pi piti chif yo parèt an premye sou Volontè konfime yo (0, 1, 2...)",
+  },
 };

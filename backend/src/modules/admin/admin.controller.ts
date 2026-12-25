@@ -2455,7 +2455,7 @@ export class AdminController {
         const list = await db
           .select()
           .from(volunteerApplications)
-          .orderBy(desc(volunteerApplications.createdAt));
+          .orderBy(volunteerApplications.orderIndex, desc(volunteerApplications.createdAt));
         return sendSuccess(res, list);
       }
       return sendSuccess(res, Array.from(memoryVolunteersStore.values()));
@@ -2507,6 +2507,7 @@ export class AdminController {
           photoUrl: safePhotoUrl,
           attendanceStatus: String(b.attendanceStatus || "registered").trim(),
           status: nextStatus,
+          orderIndex: b.orderIndex !== undefined && Number.isFinite(Number(b.orderIndex)) ? Math.max(0, Math.round(Number(b.orderIndex))) : 0,
           isPublished: nextIsPublished,
           adminNotes: b.adminNotes || null,
         })
@@ -2667,6 +2668,7 @@ export class AdminController {
           skills: b.skills !== undefined ? String(b.skills).trim() || cur.skills : cur.skills,
           biography: b.biography !== undefined ? (b.biography ? sanitizeText(b.biography, 1200) : null) : cur.biography,
           photoUrl: safePhotoUrl,
+          orderIndex: b.orderIndex !== undefined && Number.isFinite(Number(b.orderIndex)) ? Math.max(0, Math.round(Number(b.orderIndex))) : cur.orderIndex,
           isPublished: nextIsPublished,
           attendanceStatus: b.attendanceStatus !== undefined ? String(b.attendanceStatus).trim() || cur.attendanceStatus : cur.attendanceStatus,
           status: nextStatus,

@@ -125,6 +125,7 @@ export const volunteerApplications = pgTable("volunteer_applications", {
   instructions: text("instructions"),
   attendanceStatus: text("attendance_status").default("registered").notNull(), // registered, checked_in, completed, no_show
   adminNotes: text("admin_notes"),
+  orderIndex: integer("order_index").default(0).notNull(),
   isPublished: boolean("is_published").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
